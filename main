@@ -1,0 +1,994 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local packets = require(ReplicatedStorage.Modules.util.packets)
+local player = Players.LocalPlayer
+local pgui = player:WaitForChild("PlayerGui")
+
+-- ESKİ SÜRÜMÜ TEMİZLE
+if _G.BoogaHubTemizle then
+    _G.BoogaHubTemizle()
+end
+
+-- MAT SİYAH TEMA RENKLERİ
+local TEMA = {
+    bg = Color3.fromRGB(10, 10, 12),
+    ustBar = Color3.fromRGB(16, 16, 19),
+    eleman = Color3.fromRGB(22, 22, 26),
+    elemanAktif = Color3.fromRGB(38, 38, 46),
+    kenar = Color3.fromRGB(40, 40, 48),
+    acik = Color3.fromRGB(32, 130, 68),
+    kapali = Color3.fromRGB(130, 36, 36),
+    vurgu = Color3.fromRGB(48, 82, 145),
+    yazi = Color3.fromRGB(230, 230, 235),
+    altYazi = Color3.fromRGB(175, 175, 185)
+}
+
+-- CONFIG KLASÖRÜ
+local CONFIG_KLASOR = "BoogaHub_Configs"
+local AUTOLOAD_DOSYA = CONFIG_KLASOR .. "/_autoload.txt"
+local dosyaDestegi = (writefile and readfile and isfolder and makefolder and listfiles and isfile) ~= nil
+if dosyaDestegi and not isfolder(CONFIG_KLASOR) then
+    makefolder(CONFIG_KLASOR)
+end
+
+-- AYARLAR
+local ayarlar = {
+    guiTusu = Enum.KeyCode.RightShift,
+
+    -- Auto-Eat & Auto-Hunger
+    eatAktif = false,
+    canEsigi = 99,
+    hungerAktif = false,
+    hungerEsigi = 50,
+    cps = 30,
+    itemAdi = "Bloodfruit",
+    eatTusu = Enum.KeyCode.F,
+
+    -- Auto-Pickup
+    pickupAktif = false,
+    pickupMesafe = 25,
+    pickupGecikme = 0.35,
+    yavasMod = true,
+    tumunuAl = false,
+
+    -- Visuals (ESP)
+    espMaden = false,
+    espGod = false,
+    espBoss = false,
+
+    -- Path & Auto-Clicker (Config'e her zaman kapalı kaydedilir)
+    pathAktif = false,
+    pathBekleme = 5,
+    autoClickAktif = false
+}
+
+-- AÇLIK TAKİBİ
+local guncelAclik = 100
+pcall(function()
+    if packets.UpdateStats and packets.UpdateStats.listen then
+        packets.UpdateStats.listen(function(data)
+            if data and data.food then guncelAclik = data.food end
+        end)
+    end
+    if packets.UpdateStatsUnreliable and packets.UpdateStatsUnreliable.listen then
+        packets.UpdateStatsUnreliable.listen(function(data)
+            if data and data.food then guncelAclik = data.food end
+        end)
+    end
+end)
+
+-- TOPLANABİLİR EŞYALAR (Crystal Chunk güncel)
+local itemListesi = {
+    { ad = "Raw Gold", secili = true }, { ad = "Gold", secili = true },
+    { ad = "Crystal Chunk", secili = true }, { ad = "Coin", secili = true },
+    { ad = "Essence", secili = true }, { ad = "Raw Magnetite", secili = true },
+    { ad = "Magnetite", secili = true }, { ad = "Raw Adurite", secili = true },
+    { ad = "Adurite", secili = true }, { ad = "Emerald", secili = true },
+    { ad = "Pink Diamond", secili = true }, { ad = "Void Shard", secili = true },
+    { ad = "Obsidian", secili = true }, { ad = "Spirit Key", secili = true },
+    { ad = "Bloodfruit", secili = true }, { ad = "Raw Iron", secili = false },
+    { ad = "Iron", secili = false }, { ad = "Coal", secili = false },
+    { ad = "Stone", secili = false }, { ad = "Log", secili = false },
+    { ad = "Wood", secili = false }, { ad = "Leaves", secili = false },
+    { ad = "Raw Meat", secili = false }, { ad = "Cooked Meat", secili = false },
+    { ad = "Raw Fish", secili = false }, { ad = "Cooked Fish", secili = false },
+    { ad = "Berry", secili = false }, { ad = "Apple", secili = false },
+    { ad = "Hide", secili = false }, { ad = "Ice Cube", secili = false }
+}
+
+local seciliItemler = {}
+local itemButonlari = {}
+for _, v in ipairs(itemListesi) do
+    seciliItemler[v.ad:lower()] = v.secili
+end
+
+local pathNoktalari = {}
+local tusBasili = false
+local tusBekleniyor = false
+local aktifESP = {}
+local uiSenkron = {}
+
+-- ESP FİLTRELERİ
+local madenAnahtarlar = { "gold", "crystal", "magnetite", "adurite", "emerald", "pink diamond", "void", "iron", "coal", "spirit", "obsidian", "meteor", "node", "ore" }
+local godAnahtarlar = { "god", "old god", "ancient", "miser", "totem" }
+local bossAnahtarlar = { "boss", "knight", "horseman", "greybeard", "queen", "shelly", "golem", "giant", "servant", "king" }
+
+local function isimEslesirMi(isim, liste)
+    local kucuk = isim:lower()
+    for _, kelime in ipairs(liste) do
+        if kucuk:find(kelime, 1, true) then return true end
+    end
+    return false
+end
+
+local function slotBul(itemAdi)
+    local mainGui = pgui:FindFirstChild("MainGui")
+    local rightPanel = mainGui and mainGui:FindFirstChild("RightPanel")
+    local inv = rightPanel and rightPanel:FindFirstChild("Inventory")
+    local list = inv and inv:FindFirstChild("List")
+    if not list then return nil end
+    local item = list:FindFirstChild(itemAdi)
+    if item and item:IsA("GuiObject") then return item.LayoutOrder end
+    return nil
+end
+
+-- SÜRÜKLENEBİLİR YAPMA
+local function suruklenebilirYap(hedef, tutamac)
+    tutamac = tutamac or hedef
+    local surukleniyor, baslangicPos, baslangicInput
+    tutamac.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            surukleniyor = true
+            baslangicInput = input.Position
+            baslangicPos = hedef.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then surukleniyor = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if surukleniyor and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - baslangicInput
+            hedef.Position = UDim2.new(baslangicPos.X.Scale, baslangicPos.X.Offset + delta.X, baslangicPos.Y.Scale, baslangicPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+-- PATH MARKER (DAİRE) YÖNETİMİ
+local markerKlasor = workspace:FindFirstChild("BoogaHub_PathMarkers")
+if markerKlasor then markerKlasor:Destroy() end
+markerKlasor = Instance.new("Folder")
+markerKlasor.Name = "BoogaHub_PathMarkers"
+markerKlasor.Parent = workspace
+
+local function markerlariYenile()
+    markerKlasor:ClearAllChildren()
+    for i, p in ipairs(pathNoktalari) do
+        local daire = Instance.new("Part")
+        daire.Name = "Point_" .. i
+        daire.Shape = Enum.PartType.Cylinder
+        daire.Size = Vector3.new(0.25, 3.5, 3.5)
+        daire.CFrame = CFrame.new(p.x, p.y - 2.6, p.z) * CFrame.Angles(0, 0, math.rad(90))
+        daire.Anchored = true
+        daire.CanCollide = false
+        daire.Material = Enum.Material.Neon
+        daire.Color = Color3.fromRGB(70, 175, 255)
+        daire.Transparency = 0.35
+        daire.Parent = markerKlasor
+
+        local bb = Instance.new("BillboardGui", daire)
+        bb.Size = UDim2.new(0, 50, 0, 24)
+        bb.StudsOffset = Vector3.new(0, 2, 0)
+        bb.AlwaysOnTop = true
+
+        local lbl = Instance.new("TextLabel", bb)
+        lbl.Size = UDim2.new(1, 0, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = "#" .. i
+        lbl.TextColor3 = Color3.new(1, 1, 1)
+        lbl.TextStrokeTransparency = 0.2
+        lbl.Font = Enum.Font.Code
+        lbl.TextSize = 14
+    end
+end
+
+-- ESP FONKSİYONLARI
+local function espTemizleHepsi()
+    for _, veri in pairs(aktifESP) do
+        if veri.gui and veri.gui.Parent then veri.gui:Destroy() end
+    end
+    table.clear(aktifESP)
+end
+
+local function espEkle(obj, baslik, renk)
+    if aktifESP[obj] then return end
+    local adornee = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+    if not adornee then return end
+
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "BoogaESP"
+    bb.Adornee = adornee
+    bb.Size = UDim2.new(0, 145, 0, 30)
+    bb.StudsOffset = Vector3.new(0, 3.5, 0)
+    bb.AlwaysOnTop = true
+    bb.Parent = adornee
+
+    local lbl = Instance.new("TextLabel", bb)
+    lbl.Name = "Etiket"
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = baslik
+    lbl.TextColor3 = renk
+    lbl.TextStrokeTransparency = 0.2
+    lbl.Font = Enum.Font.Code
+    lbl.TextSize = 12
+    aktifESP[obj] = { gui = bb, part = adornee, ad = baslik }
+end
+
+local function espGuncelle()
+    for obj, veri in pairs(aktifESP) do
+        if not obj.Parent or not veri.gui.Parent then
+            if veri.gui then veri.gui:Destroy() end
+            aktifESP[obj] = nil
+        end
+    end
+    if not (ayarlar.espMaden or ayarlar.espGod or ayarlar.espBoss) then
+        espTemizleHepsi()
+        return
+    end
+    local resources = workspace:FindFirstChild("Resources")
+    if resources then
+        for _, v in ipairs(resources:GetChildren()) do
+            if ayarlar.espGod and isimEslesirMi(v.Name, godAnahtarlar) then
+                espEkle(v, "[GOD] " .. v.Name, Color3.fromRGB(255, 215, 0))
+            elseif ayarlar.espMaden and isimEslesirMi(v.Name, madenAnahtarlar) then
+                espEkle(v, "[MADEN] " .. v.Name, Color3.fromRGB(80, 220, 255))
+            end
+        end
+    end
+    if ayarlar.espBoss then
+        for _, klasorAdi in ipairs({"Critters", "HumanoidCritters"}) do
+            local klasor = workspace:FindFirstChild(klasorAdi)
+            if klasor then
+                for _, v in ipairs(klasor:GetChildren()) do
+                    if isimEslesirMi(v.Name, bossAnahtarlar) then
+                        espEkle(v, "[BOSS] " .. v.Name, Color3.fromRGB(255, 65, 65))
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ESKİ GUI SİL
+local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
+if parentGui:FindFirstChild("BoogaHubPanel") then
+    parentGui.BoogaHubPanel:Destroy()
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "BoogaHubPanel"
+sg.ResetOnSpawn = false
+sg.Parent = parentGui
+
+-- SÜRÜKLENEBİLİR AÇ/KAPA BUTONU (BH)
+local acKapaBtn = Instance.new("TextButton", sg)
+acKapaBtn.Size = UDim2.new(0, 38, 0, 38)
+acKapaBtn.Position = UDim2.new(0, 14, 0.5, -19)
+acKapaBtn.BackgroundColor3 = TEMA.bg
+acKapaBtn.Text = "BH"
+acKapaBtn.TextColor3 = TEMA.yazi
+acKapaBtn.Font = Enum.Font.Code
+acKapaBtn.TextSize = 14
+Instance.new("UICorner", acKapaBtn).CornerRadius = UDim.new(0, 8)
+local btnStroke = Instance.new("UIStroke", acKapaBtn)
+btnStroke.Color = TEMA.kenar
+btnStroke.Thickness = 1.5
+suruklenebilirYap(acKapaBtn)
+
+-- ANA PANEL (YATAY & MAT SİYAH)
+local frame = Instance.new("Frame", sg)
+frame.Size = UDim2.new(0, 480, 0, 215)
+frame.Position = UDim2.new(0.5, -240, 0.25, 0)
+frame.BackgroundColor3 = TEMA.bg
+frame.BorderSizePixel = 0
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = TEMA.kenar
+stroke.Thickness = 1
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1, 0, 0, 28)
+title.BackgroundColor3 = TEMA.ustBar
+title.Text = "  BOOGA HUB  |  MAT BLACK [RShift]"
+title.TextColor3 = TEMA.yazi
+title.Font = Enum.Font.Code
+title.TextSize = 12
+title.TextXAlignment = Enum.TextXAlignment.Left
+Instance.new("UICorner", title).CornerRadius = UDim.new(0, 8)
+suruklenebilirYap(frame, title)
+
+local gizleBtn = Instance.new("TextButton", title)
+gizleBtn.Size = UDim2.new(0, 24, 0, 20)
+gizleBtn.Position = UDim2.new(1, -28, 0, 4)
+gizleBtn.BackgroundColor3 = TEMA.eleman
+gizleBtn.Text = "-"
+gizleBtn.TextColor3 = TEMA.yazi
+gizleBtn.Font = Enum.Font.Code
+gizleBtn.TextSize = 14
+Instance.new("UICorner", gizleBtn).CornerRadius = UDim.new(0, 4)
+
+-- ALT PENCERE: ITEM FİLTRESİ (YATAY 3 SÜTUN & MAT SİYAH)
+local filterFrame = Instance.new("Frame", sg)
+filterFrame.Size = UDim2.new(0, 340, 0, 215)
+filterFrame.Position = UDim2.new(0.5, -170, 0.58, 0)
+filterFrame.BackgroundColor3 = TEMA.bg
+filterFrame.BorderSizePixel = 0
+filterFrame.Visible = false
+Instance.new("UICorner", filterFrame).CornerRadius = UDim.new(0, 8)
+local fStroke = Instance.new("UIStroke", filterFrame)
+fStroke.Color = TEMA.kenar
+fStroke.Thickness = 1
+
+local fTitle = Instance.new("TextLabel", filterFrame)
+fTitle.Size = UDim2.new(1, 0, 0, 28)
+fTitle.BackgroundColor3 = TEMA.ustBar
+fTitle.Text = "  TOPLANACAK ITEMLER"
+fTitle.TextColor3 = TEMA.yazi
+fTitle.Font = Enum.Font.Code
+fTitle.TextSize = 12
+fTitle.TextXAlignment = Enum.TextXAlignment.Left
+Instance.new("UICorner", fTitle).CornerRadius = UDim.new(0, 8)
+suruklenebilirYap(filterFrame, fTitle)
+
+local fKapat = Instance.new("TextButton", fTitle)
+fKapat.Size = UDim2.new(0, 24, 0, 20)
+fKapat.Position = UDim2.new(1, -28, 0, 4)
+fKapat.BackgroundColor3 = TEMA.kapali
+fKapat.Text = "X"
+fKapat.TextColor3 = Color3.new(1, 1, 1)
+fKapat.Font = Enum.Font.Code
+fKapat.TextSize = 12
+Instance.new("UICorner", fKapat).CornerRadius = UDim.new(0, 4)
+fKapat.MouseButton1Click:Connect(function() filterFrame.Visible = false end)
+
+local scroll = Instance.new("ScrollingFrame", filterFrame)
+scroll.Size = UDim2.new(1, -12, 1, -38)
+scroll.Position = UDim2.new(0, 6, 0, 32)
+scroll.BackgroundTransparency = 1
+scroll.ScrollBarThickness = 4
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+local grid = Instance.new("UIGridLayout", scroll)
+grid.CellSize = UDim2.new(0.315, 0, 0, 24)
+grid.CellPadding = UDim2.new(0.025, 0, 0, 5)
+grid.SortOrder = Enum.SortOrder.LayoutOrder
+
+for i, veri in ipairs(itemListesi) do
+    local b = Instance.new("TextButton", scroll)
+    b.LayoutOrder = i
+    b.Text = veri.ad
+    b.TextColor3 = TEMA.yazi
+    b.Font = Enum.Font.Code
+    b.TextSize = 11
+    b.TextTruncate = Enum.TextTruncate.AtEnd
+    b.BackgroundColor3 = veri.secili and TEMA.acik or TEMA.eleman
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+    local key = veri.ad:lower()
+    itemButonlari[key] = b
+
+    b.MouseButton1Click:Connect(function()
+        seciliItemler[key] = not seciliItemler[key]
+        b.BackgroundColor3 = seciliItemler[key] and TEMA.acik or TEMA.eleman
+    end)
+end
+
+local function guiDegistir()
+    frame.Visible = not frame.Visible
+    if not frame.Visible then filterFrame.Visible = false end
+end
+acKapaBtn.MouseButton1Click:Connect(guiDegistir)
+gizleBtn.MouseButton1Click:Connect(guiDegistir)
+
+-- YATAY SEKME ÇUBUĞU
+local tabBar = Instance.new("Frame", frame)
+tabBar.Size = UDim2.new(1, -16, 0, 26)
+tabBar.Position = UDim2.new(0, 8, 0, 34)
+tabBar.BackgroundTransparency = 1
+
+local pages, tabButtons = {}, {}
+local function sekmeSec(secilen)
+    for ad, page in pairs(pages) do
+        page.Visible = (ad == secilen)
+        tabButtons[ad].BackgroundColor3 = (ad == secilen) and TEMA.elemanAktif or TEMA.eleman
+        tabButtons[ad].TextColor3 = (ad == secilen) and Color3.new(1, 1, 1) or TEMA.altYazi
+    end
+end
+
+local sekmeAdlari = {"Eat", "Pickup", "Visuals", "Path", "Config"}
+for i, ad in ipairs(sekmeAdlari) do
+    local btn = Instance.new("TextButton", tabBar)
+    btn.Size = UDim2.new(1/#sekmeAdlari, -4, 1, 0)
+    btn.Position = UDim2.new((i - 1)/#sekmeAdlari, 2, 0, 0)
+    btn.BackgroundColor3 = TEMA.eleman
+    btn.Text = ad:upper()
+    btn.TextColor3 = TEMA.altYazi
+    btn.Font = Enum.Font.Code
+    btn.TextSize = 11
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+    local tStroke = Instance.new("UIStroke", btn)
+    tStroke.Color = TEMA.kenar
+    tStroke.Thickness = 1
+    tabButtons[ad] = btn
+
+    local page = Instance.new("Frame", frame)
+    page.Size = UDim2.new(1, -16, 1, -72)
+    page.Position = UDim2.new(0, 8, 0, 66)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    pages[ad] = page
+
+    btn.MouseButton1Click:Connect(function() sekmeSec(ad) end)
+end
+
+-- YATAY 2 SÜTUNLU YARDIMCI UI FONKSİYONLARI
+local function toggleEkle(parent, sutun, yPos, metin, ayarAnahtar, onDegis)
+    local xPos = (sutun == 1) and 0 or 0.51
+    local genislik = (sutun == 0) and 1 or 0.49
+
+    local btn = Instance.new("TextButton", parent)
+    btn.Size = UDim2.new(genislik, 0, 0, 26)
+    btn.Position = UDim2.new(xPos, 0, 0, yPos)
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Font = Enum.Font.Code
+    btn.TextSize = 11
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    local function guncelle()
+        local durum = ayarlar[ayarAnahtar]
+        btn.Text = metin .. (durum and ": ACIK" or ": KAPALI")
+        btn.BackgroundColor3 = durum and TEMA.acik or TEMA.kapali
+    end
+    guncelle()
+    table.insert(uiSenkron, guncelle)
+
+    btn.MouseButton1Click:Connect(function()
+        ayarlar[ayarAnahtar] = not ayarlar[ayarAnahtar]
+        guncelle()
+        if onDegis then onDegis(ayarlar[ayarAnahtar]) end
+    end)
+    return btn
+end
+
+local function inputEkle(parent, sutun, yPos, etiket, ayarAnahtar, metinMi, minV, maxV)
+    local xPos = (sutun == 1) and 0 or 0.51
+    local genislik = (sutun == 0) and 1 or 0.49
+
+    local holder = Instance.new("Frame", parent)
+    holder.Size = UDim2.new(genislik, 0, 0, 26)
+    holder.Position = UDim2.new(xPos, 0, 0, yPos)
+    holder.BackgroundColor3 = TEMA.ustBar
+    Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 5)
+
+    local lbl = Instance.new("TextLabel", holder)
+    lbl.Size = UDim2.new(0.56, 0, 1, 0)
+    lbl.Position = UDim2.new(0, 6, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = etiket
+    lbl.TextColor3 = TEMA.altYazi
+    lbl.Font = Enum.Font.Code
+    lbl.TextSize = 11
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local box = Instance.new("TextBox", holder)
+    box.Size = UDim2.new(0.40, 0, 0, 20)
+    box.Position = UDim2.new(0.58, 0, 0, 3)
+    box.BackgroundColor3 = TEMA.eleman
+    box.TextColor3 = TEMA.yazi
+    box.Font = Enum.Font.Code
+    box.TextSize = 11
+    box.ClearTextOnFocus = false
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+
+    local function guncelle()
+        box.Text = tostring(ayarlar[ayarAnahtar])
+    end
+    guncelle()
+    table.insert(uiSenkron, guncelle)
+
+    box.FocusLost:Connect(function()
+        if metinMi then
+            if box.Text ~= "" then ayarlar[ayarAnahtar] = box.Text else guncelle() end
+        else
+            local sayi = tonumber(box.Text)
+            if sayi then
+                if minV and maxV then sayi = math.clamp(sayi, minV, maxV)
+                elseif minV then sayi = math.max(minV, sayi) end
+                ayarlar[ayarAnahtar] = sayi
+            end
+            guncelle()
+        end
+    end)
+end
+
+-- === 1. SEKME: EAT & HUNGER (2 Sütun Yatay) ===
+toggleEkle(pages.Eat, 1, 2, "AUTO-EAT", "eatAktif")
+inputEkle(pages.Eat, 1, 34, "Can Esigi %:", "canEsigi", false, 1, 99)
+toggleEkle(pages.Eat, 1, 66, "AUTO-HUNGER", "hungerAktif")
+inputEkle(pages.Eat, 1, 98, "Aclik Esigi %:", "hungerEsigi", false, 1, 99)
+
+inputEkle(pages.Eat, 2, 2, "Hiz (CPS):", "cps", false, 1, nil)
+inputEkle(pages.Eat, 2, 34, "Esya Adi:", "itemAdi", true)
+
+local keyHolder = Instance.new("Frame", pages.Eat)
+keyHolder.Size = UDim2.new(0.49, 0, 0, 26)
+keyHolder.Position = UDim2.new(0.51, 0, 0, 66)
+keyHolder.BackgroundColor3 = TEMA.ustBar
+Instance.new("UICorner", keyHolder).CornerRadius = UDim.new(0, 5)
+
+local keyLbl = Instance.new("TextLabel", keyHolder)
+keyLbl.Size = UDim2.new(0.56, 0, 1, 0)
+keyLbl.Position = UDim2.new(0, 6, 0, 0)
+keyLbl.BackgroundTransparency = 1
+keyLbl.Text = "Seri Tus:"
+keyLbl.TextColor3 = TEMA.altYazi
+keyLbl.Font = Enum.Font.Code
+keyLbl.TextSize = 11
+keyLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local keyBtn = Instance.new("TextButton", keyHolder)
+keyBtn.Size = UDim2.new(0.40, 0, 0, 20)
+keyBtn.Position = UDim2.new(0.58, 0, 0, 3)
+keyBtn.BackgroundColor3 = TEMA.vurgu
+keyBtn.Text = ayarlar.eatTusu.Name
+keyBtn.TextColor3 = Color3.new(1, 1, 1)
+keyBtn.Font = Enum.Font.Code
+keyBtn.TextSize = 11
+Instance.new("UICorner", keyBtn).CornerRadius = UDim.new(0, 4)
+table.insert(uiSenkron, function() keyBtn.Text = ayarlar.eatTusu.Name end)
+
+keyBtn.MouseButton1Click:Connect(function()
+    tusBekleniyor = true
+    keyBtn.Text = "BAS..."
+    keyBtn.BackgroundColor3 = Color3.fromRGB(185, 125, 30)
+end)
+
+-- === 2. SEKME: PICKUP (2 Sütun Yatay) ===
+toggleEkle(pages.Pickup, 1, 4, "AUTO-PICKUP", "pickupAktif")
+toggleEkle(pages.Pickup, 1, 38, "YAVAS MOD (LEGIT)", "yavasMod")
+toggleEkle(pages.Pickup, 1, 72, "TUMUNU AL", "tumunuAl")
+
+inputEkle(pages.Pickup, 2, 4, "Mesafe (Stud):", "pickupMesafe", false, 5, 100)
+inputEkle(pages.Pickup, 2, 38, "Gecikme (sn):", "pickupGecikme", false, 0.05, 5)
+
+local filtreAcBtn = Instance.new("TextButton", pages.Pickup)
+filtreAcBtn.Size = UDim2.new(0.49, 0, 0, 26)
+filtreAcBtn.Position = UDim2.new(0.51, 0, 0, 72)
+filtreAcBtn.BackgroundColor3 = TEMA.vurgu
+filtreAcBtn.Text = "ITEM FILTRESI (AC/KAPA)"
+filtreAcBtn.TextColor3 = Color3.new(1, 1, 1)
+filtreAcBtn.Font = Enum.Font.Code
+filtreAcBtn.TextSize = 11
+Instance.new("UICorner", filtreAcBtn).CornerRadius = UDim.new(0, 5)
+filtreAcBtn.MouseButton1Click:Connect(function() filterFrame.Visible = not filterFrame.Visible end)
+
+-- === 3. SEKME: VISUALS (Yatay) ===
+toggleEkle(pages.Visuals, 1, 12, "MADEN ESP", "espMaden", function() espTemizleHepsi(); espGuncelle() end)
+toggleEkle(pages.Visuals, 2, 12, "GOD ESP", "espGod", function() espTemizleHepsi(); espGuncelle() end)
+toggleEkle(pages.Visuals, 1, 48, "BOSS ESP", "espBoss", function() espTemizleHepsi(); espGuncelle() end)
+
+-- === 4. SEKME: PATH & AUTO-CLICKER (2 Sütun Yatay) ===
+local pathBilgi = Instance.new("TextLabel", pages.Path)
+pathBilgi.Size = UDim2.new(0.49, 0, 0, 22)
+pathBilgi.Position = UDim2.new(0, 0, 0, 2)
+pathBilgi.BackgroundColor3 = TEMA.ustBar
+pathBilgi.Text = "Kayitli Konum: 0"
+pathBilgi.TextColor3 = Color3.fromRGB(130, 195, 255)
+pathBilgi.Font = Enum.Font.Code
+pathBilgi.TextSize = 11
+Instance.new("UICorner", pathBilgi).CornerRadius = UDim.new(0, 5)
+local function pathBilgiGuncelle()
+    pathBilgi.Text = "Kayitli Konum: " .. #pathNoktalari
+end
+table.insert(uiSenkron, pathBilgiGuncelle)
+
+local savePointBtn = Instance.new("TextButton", pages.Path)
+savePointBtn.Size = UDim2.new(0.30, 0, 0, 26)
+savePointBtn.Position = UDim2.new(0, 0, 0, 30)
+savePointBtn.BackgroundColor3 = TEMA.vurgu
+savePointBtn.Text = "+ KONUM KAYDET"
+savePointBtn.TextColor3 = Color3.new(1, 1, 1)
+savePointBtn.Font = Enum.Font.Code
+savePointBtn.TextSize = 11
+Instance.new("UICorner", savePointBtn).CornerRadius = UDim.new(0, 5)
+
+local clearPointBtn = Instance.new("TextButton", pages.Path)
+clearPointBtn.Size = UDim2.new(0.17, 0, 0, 26)
+clearPointBtn.Position = UDim2.new(0.32, 0, 0, 30)
+clearPointBtn.BackgroundColor3 = TEMA.kapali
+clearPointBtn.Text = "TEMIZLE"
+clearPointBtn.TextColor3 = Color3.new(1, 1, 1)
+clearPointBtn.Font = Enum.Font.Code
+clearPointBtn.TextSize = 10
+Instance.new("UICorner", clearPointBtn).CornerRadius = UDim.new(0, 5)
+
+savePointBtn.MouseButton1Click:Connect(function()
+    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        table.insert(pathNoktalari, { x = hrp.Position.X, y = hrp.Position.Y, z = hrp.Position.Z })
+        markerlariYenile()
+        pathBilgiGuncelle()
+    end
+end)
+
+clearPointBtn.MouseButton1Click:Connect(function()
+    ayarlar.pathAktif = false
+    table.clear(pathNoktalari)
+    markerlariYenile()
+    for _, fn in ipairs(uiSenkron) do fn() end
+end)
+
+inputEkle(pages.Path, 1, 64, "Bekleme (sn):", "pathBekleme", false, 0, 300)
+toggleEkle(pages.Path, 2, 2, "PATH YURU (LOOP)", "pathAktif")
+toggleEkle(pages.Path, 2, 36, "AUTO-CLICKER (ORTA)", "autoClickAktif")
+
+-- === 5. SEKME: CONFIG ===
+local cfgBox = Instance.new("TextBox", pages.Config)
+cfgBox.Size = UDim2.new(0.74, 0, 0, 26)
+cfgBox.Position = UDim2.new(0, 0, 0, 0)
+cfgBox.BackgroundColor3 = TEMA.eleman
+cfgBox.PlaceholderText = "Config adi yaz..."
+cfgBox.Text = ""
+cfgBox.TextColor3 = TEMA.yazi
+cfgBox.Font = Enum.Font.Code
+cfgBox.TextSize = 11
+Instance.new("UICorner", cfgBox).CornerRadius = UDim.new(0, 5)
+
+local cfgSaveBtn = Instance.new("TextButton", pages.Config)
+cfgSaveBtn.Size = UDim2.new(0.24, 0, 0, 26)
+cfgSaveBtn.Position = UDim2.new(0.76, 0, 0, 0)
+cfgSaveBtn.BackgroundColor3 = TEMA.acik
+cfgSaveBtn.Text = "KAYDET"
+cfgSaveBtn.TextColor3 = Color3.new(1, 1, 1)
+cfgSaveBtn.Font = Enum.Font.Code
+cfgSaveBtn.TextSize = 11
+Instance.new("UICorner", cfgSaveBtn).CornerRadius = UDim.new(0, 5)
+
+local cfgListScroll = Instance.new("ScrollingFrame", pages.Config)
+cfgListScroll.Size = UDim2.new(1, 0, 1, -32)
+cfgListScroll.Position = UDim2.new(0, 0, 0, 32)
+cfgListScroll.BackgroundColor3 = TEMA.ustBar
+cfgListScroll.BorderSizePixel = 0
+cfgListScroll.ScrollBarThickness = 4
+cfgListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+cfgListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Instance.new("UICorner", cfgListScroll).CornerRadius = UDim.new(0, 6)
+
+local cfgLayout = Instance.new("UIListLayout", cfgListScroll)
+cfgLayout.Padding = UDim.new(0, 4)
+cfgLayout.SortOrder = Enum.SortOrder.Name
+
+local function autoLoadOku()
+    if dosyaDestegi and isfile(AUTOLOAD_DOSYA) then
+        return readfile(AUTOLOAD_DOSYA)
+    end
+    return ""
+end
+
+local function configYukle(ad)
+    if not dosyaDestegi then return end
+    local yol = CONFIG_KLASOR .. "/" .. ad .. ".json"
+    if not isfile(yol) then return end
+
+    local ok, veri = pcall(function() return HttpService:JSONDecode(readfile(yol)) end)
+    if not ok or type(veri) ~= "table" then return end
+
+    if veri.ayarlar then
+        for k, v in pairs(veri.ayarlar) do
+            if k == "eatTusu" and Enum.KeyCode[v] then
+                ayarlar.eatTusu = Enum.KeyCode[v]
+            elseif ayarlar[k] ~= nil and k ~= "guiTusu" then
+                ayarlar[k] = v
+            end
+        end
+    end
+    ayarlar.pathAktif = false
+    ayarlar.autoClickAktif = false
+
+    if veri.seciliItemler then
+        for k, v in pairs(veri.seciliItemler) do
+            seciliItemler[k] = v
+            if itemButonlari[k] then
+                itemButonlari[k].BackgroundColor3 = v and TEMA.acik or TEMA.eleman
+            end
+        end
+    end
+
+    if veri.pathNoktalari then
+        pathNoktalari = veri.pathNoktalari
+        markerlariYenile()
+    end
+
+    for _, fn in ipairs(uiSenkron) do fn() end
+    espTemizleHepsi()
+    espGuncelle()
+end
+
+local function configListesiniYenile()
+    for _, c in ipairs(cfgListScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    if not dosyaDestegi then return end
+
+    local aktifAuto = autoLoadOku()
+    local dosyalar = listfiles(CONFIG_KLASOR)
+    table.sort(dosyalar)
+
+    for _, yol in ipairs(dosyalar) do
+        local dosyaAdi = yol:match("([^/\\]+)%.json$")
+        if dosyaAdi then
+            local row = Instance.new("Frame", cfgListScroll)
+            row.Name = dosyaAdi
+            row.Size = UDim2.new(1, -8, 0, 24)
+            row.BackgroundColor3 = TEMA.eleman
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+
+            local lbl = Instance.new("TextLabel", row)
+            lbl.Size = UDim2.new(0.50, 0, 1, 0)
+            lbl.Position = UDim2.new(0, 8, 0, 0)
+            lbl.BackgroundTransparency = 1
+            lbl.Text = dosyaAdi
+            lbl.TextColor3 = TEMA.yazi
+            lbl.Font = Enum.Font.Code
+            lbl.TextSize = 11
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+            local loadB = Instance.new("TextButton", row)
+            loadB.Size = UDim2.new(0.16, 0, 0, 18)
+            loadB.Position = UDim2.new(0.54, 0, 0, 3)
+            loadB.BackgroundColor3 = TEMA.vurgu
+            loadB.Text = "YUKLE"
+            loadB.TextColor3 = Color3.new(1, 1, 1)
+            loadB.Font = Enum.Font.Code
+            loadB.TextSize = 10
+            Instance.new("UICorner", loadB).CornerRadius = UDim.new(0, 4)
+            loadB.MouseButton1Click:Connect(function() configYukle(dosyaAdi) end)
+
+            local autoB = Instance.new("TextButton", row)
+            autoB.Size = UDim2.new(0.16, 0, 0, 18)
+            autoB.Position = UDim2.new(0.72, 0, 0, 3)
+            local seciliMi = (aktifAuto == dosyaAdi)
+            autoB.BackgroundColor3 = seciliMi and TEMA.acik or TEMA.elemanAktif
+            autoB.Text = "AUTO"
+            autoB.TextColor3 = Color3.new(1, 1, 1)
+            autoB.Font = Enum.Font.Code
+            autoB.TextSize = 10
+            Instance.new("UICorner", autoB).CornerRadius = UDim.new(0, 4)
+            autoB.MouseButton1Click:Connect(function()
+                if autoLoadOku() == dosyaAdi then
+                    writefile(AUTOLOAD_DOSYA, "")
+                else
+                    writefile(AUTOLOAD_DOSYA, dosyaAdi)
+                end
+                configListesiniYenile()
+            end)
+
+            local delB = Instance.new("TextButton", row)
+            delB.Size = UDim2.new(0.08, 0, 0, 18)
+            delB.Position = UDim2.new(0.90, 0, 0, 3)
+            delB.BackgroundColor3 = TEMA.kapali
+            delB.Text = "X"
+            delB.TextColor3 = Color3.new(1, 1, 1)
+            delB.Font = Enum.Font.Code
+            delB.TextSize = 10
+            Instance.new("UICorner", delB).CornerRadius = UDim.new(0, 4)
+            delB.MouseButton1Click:Connect(function()
+                if delfile then delfile(yol) end
+                if autoLoadOku() == dosyaAdi then writefile(AUTOLOAD_DOSYA, "") end
+                configListesiniYenile()
+            end)
+        end
+    end
+end
+
+cfgSaveBtn.MouseButton1Click:Connect(function()
+    if not dosyaDestegi then return end
+    local ad = cfgBox.Text:gsub("[^%w_%-]", "")
+    if ad == "" then return end
+
+    local kayitAyar = {}
+    for k, v in pairs(ayarlar) do
+        if k == "eatTusu" then
+            kayitAyar[k] = v.Name
+        elseif k == "pathAktif" or k == "autoClickAktif" then
+            kayitAyar[k] = false
+        elseif k ~= "guiTusu" then
+            kayitAyar[k] = v
+        end
+    end
+
+    local paket = {
+        ayarlar = kayitAyar,
+        seciliItemler = seciliItemler,
+        pathNoktalari = pathNoktalari
+    }
+    writefile(CONFIG_KLASOR .. "/" .. ad .. ".json", HttpService:JSONEncode(paket))
+    cfgBox.Text = ""
+    configListesiniYenile()
+end)
+
+sekmeSec("Eat")
+configListesiniYenile()
+
+local baslangicAuto = autoLoadOku()
+if baslangicAuto ~= "" then
+    configYukle(baslangicAuto)
+end
+
+-- TUŞ BAĞLANTILARI
+local conn1 = UserInputService.InputBegan:Connect(function(input, gpe)
+    if tusBekleniyor and input.UserInputType == Enum.UserInputType.Keyboard then
+        tusBekleniyor = false
+        ayarlar.eatTusu = input.KeyCode
+        keyBtn.Text = input.KeyCode.Name
+        keyBtn.BackgroundColor3 = TEMA.vurgu
+        return
+    end
+    if gpe then return end
+    if input.KeyCode == ayarlar.guiTusu then
+        guiDegistir()
+    elseif input.KeyCode == ayarlar.eatTusu then
+        tusBasili = true
+    end
+end)
+
+local conn2 = UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == ayarlar.eatTusu then tusBasili = false end
+end)
+
+-- PATH YÜRÜME DÖNGÜSÜ
+local scriptCalisiyor = true
+task.spawn(function()
+    while scriptCalisiyor do
+        if ayarlar.pathAktif and #pathNoktalari > 0 then
+            for _, p in ipairs(pathNoktalari) do
+                if not ayarlar.pathAktif or not scriptCalisiyor then break end
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hum and hrp then
+                    local hedef = Vector3.new(p.x, p.y, p.z)
+                    hum:MoveTo(hedef)
+                    local sure = 0
+                    while ayarlar.pathAktif and scriptCalisiyor and sure < 15 do
+                        hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                        if not hrp or (hrp.Position - hedef).Magnitude <= 4 then break end
+                        task.wait(0.1)
+                        sure = sure + 0.1
+                    end
+                    local bekle = 0
+                    while ayarlar.pathAktif and scriptCalisiyor and bekle < ayarlar.pathBekleme do
+                        task.wait(0.1)
+                        bekle = bekle + 0.1
+                    end
+                else
+                    task.wait(0.5)
+                end
+            end
+        else
+            task.wait(0.2)
+        end
+    end
+end)
+
+-- AUTO-CLICKER DÖNGÜSÜ
+task.spawn(function()
+    while scriptCalisiyor do
+        if ayarlar.autoClickAktif then
+            local cam = workspace.CurrentCamera
+            if cam then
+                local cx = cam.ViewportSize.X / 2
+                local cy = cam.ViewportSize.Y / 2
+                pcall(function()
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+                    task.wait(0.02)
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+                end)
+            elseif mouse1click then
+                mouse1click()
+            end
+            task.wait(0.1)
+        else
+            task.wait(0.2)
+        end
+    end
+end)
+
+-- ANA HEARTBEAT DÖNGÜSÜ
+local eatBirikim, pickupSayac, espTaramaSayac = 0, 0, 0
+local conn3 = RunService.Heartbeat:Connect(function(dt)
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    -- 1) AUTO-EAT & AUTO-HUNGER
+    if hum and hum.Health > 0 then
+        local canYuzdesi = (hum.Health / hum.MaxHealth) * 100
+        local canLazim = ayarlar.eatAktif and (canYuzdesi < ayarlar.canEsigi)
+        local aclikLazim = ayarlar.hungerAktif and (guncelAclik < ayarlar.hungerEsigi)
+
+        if tusBasili or canLazim or aclikLazim then
+            local guncelSlot = slotBul(ayarlar.itemAdi)
+            if guncelSlot then
+                eatBirikim = eatBirikim + (dt * ayarlar.cps)
+                local atis = math.floor(eatBirikim)
+                if atis > 0 then
+                    eatBirikim = eatBirikim - atis
+                    for i = 1, atis do
+                        packets.UseBagItem.send(guncelSlot)
+                    end
+                end
+            end
+        else
+            eatBirikim = 0
+        end
+    else
+        eatBirikim = 0
+    end
+
+    -- 2) AUTO-PICKUP
+    if ayarlar.pickupAktif and hrp then
+        pickupSayac = pickupSayac + dt
+        if pickupSayac >= ayarlar.pickupGecikme then
+            pickupSayac = 0
+            local items = workspace:FindFirstChild("Items")
+            if items then
+                local pos = hrp.Position
+                for _, item in ipairs(items:GetChildren()) do
+                    local id = item:GetAttribute("EntityID")
+                    if id and (ayarlar.tumunuAl or seciliItemler[item.Name:lower()]) then
+                        local part = item:IsA("BasePart") and item or item:FindFirstChildWhichIsA("BasePart")
+                        if part and (part.Position - pos).Magnitude <= ayarlar.pickupMesafe then
+                            packets.Pickup.send(id)
+                            if ayarlar.yavasMod then break end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 3) VISUALS (ESP)
+    if ayarlar.espMaden or ayarlar.espGod or ayarlar.espBoss then
+        espTaramaSayac = espTaramaSayac + dt
+        if espTaramaSayac >= 1.5 then
+            espTaramaSayac = 0
+            espGuncelle()
+        end
+        if hrp then
+            local pos = hrp.Position
+            for _, veri in pairs(aktifESP) do
+                if veri.part and veri.part.Parent and veri.gui and veri.gui.Parent then
+                    local mesafe = math.floor((veri.part.Position - pos).Magnitude)
+                    veri.gui.Etiket.Text = veri.ad .. " [" .. mesafe .. "m]"
+                end
+            end
+        end
+    end
+end)
+
+_G.BoogaHubTemizle = function()
+    scriptCalisiyor = false
+    if conn1 then conn1:Disconnect() end
+    if conn2 then conn2:Disconnect() end
+    if conn3 then conn3:Disconnect() end
+    if markerKlasor then markerKlasor:Destroy() end
+    espTemizleHepsi()
+end
