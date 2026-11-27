@@ -337,7 +337,7 @@ acKapaBtn.MouseEnter:Connect(function() tween(acKapaBtn, 0.15, { BackgroundColor
 acKapaBtn.MouseLeave:Connect(function() tween(acKapaBtn, 0.15, { BackgroundColor3 = TEMA.bg }) end)
 
 local frame = Instance.new("Frame", sg); frame.Size = UDim2.new(0, 620, 0, 400); frame.Position = UDim2.new(0.5, -310, 0.2, 0)
-frame.BackgroundColor3 = TEMA.bg; frame.BackgroundTransparency = 0.05; frame.BorderSizePixel = 0; frame.ClipsDescendants = true
+frame.BackgroundColor3 = TEMA.bg; frame.BackgroundTransparency = 0.05; frame.BorderSizePixel = 0
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
 local stroke = Instance.new("UIStroke", frame); stroke.Color = TEMA.kenar; stroke.Thickness = 1.5; stroke.Transparency = 0.2
 local title = Instance.new("TextLabel", frame); title.Size = UDim2.new(1, 0, 0, 36); title.BackgroundColor3 = TEMA.ustBar; title.BackgroundTransparency = 0.3
@@ -668,7 +668,6 @@ pcall(function()
                 for i = math.max(1, #it.rapHistoryTenths - 9), #it.rapHistoryTenths do t = t + it.rapHistoryTenths[i]; s = s + 1 end
                 rap = s > 0 and (t / s) or 0
             end
-            -- SAFE MOD: RAP yoksa/çok düşükse atla
             if ayarlar.marketSafeMod and rap < 10 then return end
             marketCache[it.itemId] = { rap = rap, listings = it.listings or {}, sonKontrol = os.time() }
             if ayarlar.marketSniper and rap > 0 then
@@ -845,8 +844,8 @@ _G.BoogaPitchTetikle = pitchTetikle
 local guiAcik = true
 local function guiDegistir()
     guiAcik = not guiAcik
-    if guiAcik then frame.Visible = true; frame.Size = UDim2.new(0, 620, 0, 36); tween(frame, 0.4, { Size = UDim2.new(0, 620, 0, 400) }, Enum.EasingStyle.Back); task.delay(0.5, function() frame.ClipsDescendants = false end)
-    else filterFrame.Visible = false; frame.ClipsDescendants = true; local t = tween(frame, 0.25, { Size = UDim2.new(0, 620, 0, 36) }); t.Completed:Connect(function() frame.Visible = false; frame.ClipsDescendants = false end) end
+    if guiAcik then frame.Visible = true; frame.Size = UDim2.new(0, 620, 0, 36); tween(frame, 0.4, { Size = UDim2.new(0, 620, 0, 400) }, Enum.EasingStyle.Back)
+    else filterFrame.Visible = false; local t = tween(frame, 0.25, { Size = UDim2.new(0, 620, 0, 36) }); t.Completed:Connect(function() frame.Visible = false end) end
 end
 acKapaBtn.MouseButton1Click:Connect(guiDegistir); gizleBtn.MouseButton1Click:Connect(guiDegistir)
 
@@ -946,7 +945,7 @@ task.spawn(function()
             local g = ayarlar.pitchAralik; if ayarlar.pitchInsanGibi then g = g + (math.random(5, 25) / 100) end
             pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end); y = y + 1; task.wait(g)
         end
-        if ayarlar.pitchSikistiriciKill and y > 0 and ayarlar.killauraAktif then ayarlar.killauraMesafe = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 3) end
+        if ayarlar.pitchSikistiriciKill and y > 0 and ayarlar.killauraAktif then ayarlar.killauraMenzil = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 3) end
         if ayarlar.pitchInsanGibi then task.wait(math.random(50, 200) / 100) else task.wait(0.3) end
     end
 end)
@@ -1036,8 +1035,6 @@ local conn3 = RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
-frame.Visible = false
-task.spawn(function() task.wait(0.15); frame.Visible = true; frame.Size = UDim2.new(0, 620, 0, 36); tween(frame, 0.5, { Size = UDim2.new(0, 620, 0, 400) }, Enum.EasingStyle.Back); task.delay(0.6, function() frame.ClipsDescendants = false end) end)
 sekmeSec("Eat")
 
 _G.BoogaHubTemizle = function()
