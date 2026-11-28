@@ -18,6 +18,10 @@ local pgui = player:WaitForChild("PlayerGui")
 
 if _G.BoogaHubTemizle then _G.BoogaHubTemizle() end
 
+local scriptCalisiyor = true
+local baglantilar = {}
+local function baglaFn(sinyal, fn) local c = sinyal:Connect(fn); table.insert(baglantilar, c); return c end
+
 local TEMA = {
     bg = Color3.fromRGB(15, 15, 20), ustBar = Color3.fromRGB(22, 22, 30),
     eleman = Color3.fromRGB(28, 28, 36), elemanAktif = Color3.fromRGB(45, 45, 58),
@@ -52,13 +56,14 @@ local ayarlar = {
     pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
-    marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50
+    marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50,
+    fpsGolge = false, fpsMateryal = false, fpsEfekt = false, fpsSis = false, fpsKalite = false
 }
 
 local guncelStats = { food = nil, coins = nil, essence = nil, level = nil, mojo = nil, voodoo = nil }
 local guncelAclik = nil
 local function statsGuncelle(data)
-    if not data then return end
+    if not data or not scriptCalisiyor then return end
     for k, v in pairs(data) do guncelStats[k] = v end
     if data.food then guncelAclik = data.food end
 end
@@ -69,7 +74,7 @@ end)
 
 local tribeUyeleri, tribeMüttefikler, kendiTribeTag = {}, {}, nil
 local function tribeCacheGuncelle(data)
-    if not data then return end
+    if not data or not scriptCalisiyor then return end
     if data.members then table.clear(tribeUyeleri); for _, m in ipairs(data.members) do if m.userId then tribeUyeleri[m.userId] = true end end end
     if data.allies then table.clear(tribeMüttefikler); for _, a in ipairs(data.allies) do if type(a) == "string" then tribeMüttefikler[a] = true end end end
     if data.color then kendiTribeTag = data.color end
@@ -143,7 +148,7 @@ local seciliItemler, itemButonlari = {}, {}
 for _, v in ipairs(itemListesi) do seciliItemler[v.ad:lower()] = v.secili end
 
 local pathNoktalari, tusBasili, tusBekleniyor, aktifESP, uiSenkron = {}, false, false, {}, {}
-local sonOlumPos, killauraHedefLabel, scriptCalisiyor = nil, nil, true
+local sonOlumPos, killauraHedefLabel = nil, nil
 
 local madenAnahtarlar = { "gold", "crystal", "magnetite", "adurite", "emerald", "pink diamond", "void", "iron", "coal", "spirit", "obsidian", "meteor", "node", "ore" }
 local godAnahtarlar = { "god", "old god", "ancient", "miser", "totem" }
@@ -158,8 +163,8 @@ local function slotCacheKur()
     if slotCacheList == list then return slotCache end
     slotCacheList = list; table.clear(slotCache)
     for _, item in ipairs(list:GetChildren()) do if item:IsA("GuiObject") then slotCache[item.Name] = item.LayoutOrder end end
-    list.ChildAdded:Connect(function(c) if c:IsA("GuiObject") then slotCache[c.Name] = c.LayoutOrder end end)
-    list.ChildRemoved:Connect(function(c) slotCache[c.Name] = nil end)
+    baglaFn(list.ChildAdded, function(c) if c:IsA("GuiObject") then slotCache[c.Name] = c.LayoutOrder end end)
+    baglaFn(list.ChildRemoved, function(c) slotCache[c.Name] = nil end)
     return slotCache
 end
 local function slotBul(itemAdi) local c = slotCacheKur(); return c and c[itemAdi] or nil end
@@ -171,13 +176,55 @@ local duvarMalzeme = {
     ["Crystal Wall"] = { ["Crystal Chunk"] = 9, ["Gold"] = 30 }, ["Obsidian Wall"] = { ["Obsidian"] = 6 },
     ["Magnetite Wall"] = { ["Magnetite Bar"] = 1, ["Stone"] = 12 }, ["Emerald Wall"] = { ["Emerald"] = 9, ["Stone"] = 12 }
 }
+local envanterMiktar, envIdx = {}, {}
+local function adByIndex(i)
+    local c = slotCacheKur()
+    if c then for n, o in pairs(c) do if o == i then return n end end end
+    return nil
+end
+local function guiMiktarOku(g)
+    local q = g:GetAttribute("Quantity") or g:GetAttribute("Amount")
+    if type(q) == "number" then return q end
+    for _, d in ipairs(g:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextButton") then
+            local n = d.Text:match("^%s*[xX]?%s*(%d+)%s*$")
+            if n then return tonumber(n) end
+        end
+    end
+    return nil
+end
+pcall(function()
+    if packets.ItemAdded and packets.ItemAdded.listen then packets.ItemAdded.listen(function(d)
+        if not scriptCalisiyor or not d then return end
+        envIdx[d.index] = nil
+        local ad = itemNameMap[d.itemID]
+        if ad then envIdx[d.index] = ad; envanterMiktar[ad] = d.quantity
+        else task.delay(0.4, function() local a2 = adByIndex(d.index); if a2 then envIdx[d.index] = a2; envanterMiktar[a2] = d.quantity end end) end
+    end) end
+    if packets.ItemChanged and packets.ItemChanged.listen then packets.ItemChanged.listen(function(d)
+        if not scriptCalisiyor or not d then return end
+        local ad = envIdx[d.key] or adByIndex(d.key)
+        if ad then envIdx[d.key] = ad; envanterMiktar[ad] = d.quantity end
+    end) end
+    if packets.ItemRemoved and packets.ItemRemoved.listen then packets.ItemRemoved.listen(function(k)
+        if not scriptCalisiyor then return end
+        local ad = envIdx[k] or adByIndex(k); envIdx[k] = nil
+        if ad then envanterMiktar[ad] = nil end
+    end) end
+    if packets.UpdateInventoryFromRebirth and packets.UpdateInventoryFromRebirth.listen then packets.UpdateInventoryFromRebirth.listen(function(arr)
+        if not scriptCalisiyor or type(arr) ~= "table" then return end
+        table.clear(envanterMiktar); table.clear(envIdx)
+        for _, e in ipairs(arr) do envanterMiktar[e.name] = e.quantity end
+    end) end
+end)
 local function envanterdeVarMi(itemAdi, adet)
     if not slotBul(itemAdi) then return false end
-    local mainGui = pgui:FindFirstChild("MainGui"); local rightPanel = mainGui and mainGui:FindFirstChild("RightPanel")
-    local inv = rightPanel and rightPanel:FindFirstChild("Inventory"); local list = inv and inv:FindFirstChild("List")
-    local itemGui = list and list:FindFirstChild(itemAdi)
-    if itemGui then local q = itemGui:GetAttribute("Quantity") or itemGui:GetAttribute("Amount") or 1; return q >= adet end
-    return false
+    local q = envanterMiktar[itemAdi]
+    if q == nil then
+        local g = slotCacheList and slotCacheList:FindFirstChild(itemAdi)
+        q = (g and guiMiktarOku(g)) or 1
+    end
+    return q >= adet
 end
 local function enIyiDuvarBul()
     if ayarlar.pitchDuvarTuru ~= "Auto" then
@@ -200,7 +247,7 @@ local function suruklenebilirYap(hedef, tutamac)
             input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then surukleniyor = false end end)
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    baglaFn(UserInputService.InputChanged, function(input)
         if surukleniyor and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - baslangicInput
             hedef.Position = UDim2.new(baslangicPos.X.Scale, baslangicPos.X.Offset + delta.X, baslangicPos.Y.Scale, baslangicPos.Y.Offset + delta.Y)
@@ -257,6 +304,11 @@ if parentGui:FindFirstChild("BoogaHubPanel") then parentGui.BoogaHubPanel:Destro
 local sg = Instance.new("ScreenGui"); sg.Name = "BoogaHubPanel"; sg.ResetOnSpawn = false; sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; sg.Parent = parentGui
 
 local aktifBildirimler = {}
+local function bildirDuzenle()
+    for i, b in ipairs(aktifBildirimler) do
+        tween(b, 0.2, { Position = UDim2.new(0.5, -180, 0, 50 + (i - 1) * 38) })
+    end
+end
 local function bildir(metin, tur)
     tur = tur or "bilgi"
     local renk = (tur == "basari" and Color3.fromRGB(80, 210, 130)) or (tur == "hata" and Color3.fromRGB(220, 70, 70)) or Color3.fromRGB(90, 140, 240)
@@ -271,9 +323,10 @@ local function bildir(metin, tur)
     tween(n, 0.3, { Position = UDim2.new(0.5, -180, 0, 50 + (#aktifBildirimler - 1) * 38) }, Enum.EasingStyle.Back)
     task.spawn(function()
         task.wait(2.5)
+        for i, b in ipairs(aktifBildirimler) do if b == n then table.remove(aktifBildirimler, i); break end end
+        bildirDuzenle()
         tween(n, 0.25, { Position = UDim2.new(0.5, -180 + 400, 0, n.Position.Y.Offset), BackgroundTransparency = 1, TextTransparency = 1 })
         s:Destroy(); acc:Destroy(); task.wait(0.3)
-        for i, b in ipairs(aktifBildirimler) do if b == n then table.remove(aktifBildirimler, i); break end end
         n:Destroy()
     end)
 end
@@ -338,6 +391,7 @@ acKapaBtn.MouseLeave:Connect(function() tween(acKapaBtn, 0.15, { BackgroundColor
 
 local frame = Instance.new("Frame", sg); frame.Size = UDim2.new(0, 620, 0, 400); frame.Position = UDim2.new(0.5, -310, 0.2, 0)
 frame.BackgroundColor3 = TEMA.bg; frame.BackgroundTransparency = 0.05; frame.BorderSizePixel = 0
+frame.ClipsDescendants = true
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
 local stroke = Instance.new("UIStroke", frame); stroke.Color = TEMA.kenar; stroke.Thickness = 1.5; stroke.Transparency = 0.2
 local title = Instance.new("TextLabel", frame); title.Size = UDim2.new(1, 0, 0, 36); title.BackgroundColor3 = TEMA.ustBar; title.BackgroundTransparency = 0.3
@@ -439,35 +493,92 @@ local function inputEkle(parent, sutun, yPos, etiket, ayarAnahtar, metinMi, minV
     end)
 end
 
-local pages, tabButtons = {}, {}
+local pages, tabButtons, tabLabels = {}, {}, {}
 local function sekmeSec(secilen)
     for ad, page in pairs(pages) do
         page.Visible = (ad == secilen)
         local btn = tabButtons[ad]
-        if btn then
-            if ad == secilen then tween(btn, 0.2, { BackgroundColor3 = TEMA.vurgu, BackgroundTransparency = 0.1 }); tween(btn.TextLabel, 0.2, { TextColor3 = Color3.new(1, 1, 1) })
-            else tween(btn, 0.2, { BackgroundColor3 = TEMA.eleman, BackgroundTransparency = 0.3 }); tween(btn.TextLabel, 0.2, { TextColor3 = TEMA.altYazi }) end
+        local lbl = tabLabels[ad]
+        if btn and lbl then
+            if ad == secilen then
+                tween(btn, 0.2, { BackgroundColor3 = TEMA.vurgu, BackgroundTransparency = 0.1 })
+                tween(lbl, 0.2, { TextColor3 = Color3.new(1, 1, 1) })
+            else
+                tween(btn, 0.2, { BackgroundColor3 = TEMA.eleman, BackgroundTransparency = 0.3 })
+                tween(lbl, 0.2, { TextColor3 = TEMA.altYazi })
+            end
         end
     end
 end
-local sekmeAdlari = { "Eat", "Pickup", "Visuals", "Combat", "Path", "Utility", "Market", "Config" }
-local kategoriIkonlari = { Eat = "🍖", Pickup = "📦", Visuals = "👁", Combat = "⚔", Path = "🛤", Utility = "🔧", Market = "💰", Config = "⚙" }
+local sekmeAdlari = { "Eat", "Pickup", "Visuals", "Combat", "Path", "Utility", "Market", "Ayarlar", "Config" }
+local kategoriIkonlari = { Eat = "🍖", Pickup = "📦", Visuals = "👁", Combat = "⚔", Path = "🛤", Utility = "🔧", Market = "💰", Ayarlar = "🚀", Config = "⚙" }
 for i, ad in ipairs(sekmeAdlari) do
-    local btn = Instance.new("TextButton", sidebar); btn.LayoutOrder = i; btn.Size = UDim2.new(1, 0, 0, 32)
-    btn.BackgroundColor3 = TEMA.eleman; btn.BackgroundTransparency = 0.3; btn.Text = ""
+    local btn = Instance.new("TextButton", sidebar)
+    btn.LayoutOrder = i
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = TEMA.eleman
+    btn.BackgroundTransparency = 0.3
+    btn.Text = ""
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    local tStroke = Instance.new("UIStroke", btn); tStroke.Color = TEMA.kenar; tStroke.Thickness = 1; tStroke.Transparency = 0.5
-    local icon = Instance.new("TextLabel", btn); icon.Size = UDim2.new(0, 26, 1, 0); icon.Position = UDim2.new(0, 6, 0, 0)
-    icon.BackgroundTransparency = 1; icon.Text = kategoriIkonlari[ad] or "•"; icon.TextColor3 = TEMA.yazi; icon.Font = Enum.Font.GothamBold; icon.TextSize = 14; icon.TextXAlignment = Enum.TextXAlignment.Left
-    local lbl = Instance.new("TextLabel", btn); lbl.Size = UDim2.new(1, -34, 1, 0); lbl.Position = UDim2.new(0, 32, 0, 0)
-    lbl.BackgroundTransparency = 1; lbl.Text = ad; lbl.TextColor3 = TEMA.altYazi; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 11; lbl.TextXAlignment = Enum.TextXAlignment.Left
-    btn.TextLabel = lbl; tabButtons[ad] = btn
-    local page = Instance.new("ScrollingFrame", contentFrame); page.Size = UDim2.new(1, 0, 1, 0); page.BackgroundTransparency = 1; page.BorderSizePixel = 0
-    page.ScrollBarThickness = 3; page.ScrollBarImageColor3 = TEMA.vurgu; page.CanvasSize = UDim2.new(0, 0, 0, 0); page.AutomaticCanvasSize = Enum.AutomaticSize.Y; page.Visible = false
+
+    local tStroke = Instance.new("UIStroke", btn)
+    tStroke.Color = TEMA.kenar
+    tStroke.Thickness = 1
+    tStroke.Transparency = 0.5
+
+    local icon = Instance.new("TextLabel", btn)
+    icon.Name = "Icon"
+    icon.Size = UDim2.new(0, 26, 1, 0)
+    icon.Position = UDim2.new(0, 6, 0, 0)
+    icon.BackgroundTransparency = 1
+    icon.Text = kategoriIkonlari[ad] or "•"
+    icon.TextColor3 = TEMA.yazi
+    icon.Font = Enum.Font.GothamBold
+    icon.TextSize = 14
+    icon.TextXAlignment = Enum.TextXAlignment.Left
+
+    local lbl = Instance.new("TextLabel", btn)
+    lbl.Name = "TabLabel"
+    lbl.Size = UDim2.new(1, -34, 1, 0)
+    lbl.Position = UDim2.new(0, 32, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = ad
+    lbl.TextColor3 = TEMA.altYazi
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 11
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    tabButtons[ad] = btn
+    tabLabels[ad] = lbl
+
+    local page = Instance.new("ScrollingFrame", contentFrame)
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = TEMA.vurgu
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
     pages[ad] = page
-    btn.MouseButton1Click:Connect(function() sekmeSec(ad) end)
-    btn.MouseEnter:Connect(function() if not pages[ad].Visible then tween(btn, 0.15, { BackgroundColor3 = TEMA.elemanAktif, BackgroundTransparency = 0.1 }); tween(tStroke, 0.15, { Transparency = 0 }) end end)
-    btn.MouseLeave:Connect(function() if not pages[ad].Visible then tween(btn, 0.15, { BackgroundColor3 = TEMA.eleman, BackgroundTransparency = 0.3 }); tween(tStroke, 0.15, { Transparency = 0.5 }) end end)
+
+    btn.MouseButton1Click:Connect(function()
+        sekmeSec(ad)
+    end)
+
+    btn.MouseEnter:Connect(function()
+        if not pages[ad].Visible then
+            tween(btn, 0.15, { BackgroundColor3 = TEMA.elemanAktif, BackgroundTransparency = 0.1 })
+            tween(tStroke, 0.15, { Transparency = 0 })
+        end
+    end)
+
+    btn.MouseLeave:Connect(function()
+        if not pages[ad].Visible then
+            tween(btn, 0.15, { BackgroundColor3 = TEMA.eleman, BackgroundTransparency = 0.3 })
+            tween(tStroke, 0.15, { Transparency = 0.5 })
+        end
+    end)
 end
 
 toggleEkle(pages.Eat, 1, 2, "AUTO-EAT", "eatAktif")
@@ -563,6 +674,7 @@ local pitchBilgi = Instance.new("TextLabel", pages.Combat); pitchBilgi.Size = UD
 pitchBilgi.BackgroundColor3 = TEMA.ustBar; pitchBilgi.BackgroundTransparency = 0.15; pitchBilgi.Text = "Pitch tusu: yakindaki dusmani sikistir"
 pitchBilgi.TextColor3 = Color3.fromRGB(255, 195, 80); pitchBilgi.Font = Enum.Font.GothamMedium; pitchBilgi.TextSize = 9; pitchBilgi.TextWrapped = true
 Instance.new("UICorner", pitchBilgi).CornerRadius = UDim.new(0, 8)
+inputEkle(pages.Combat, 1, 290, "Pitch Menzil:", "pitchMenzil", false, 5, 100)
 
 local pathBilgi = Instance.new("TextLabel", pages.Path); pathBilgi.Size = UDim2.new(0.49, 0, 0, 32); pathBilgi.Position = UDim2.new(0, 0, 0, 2)
 pathBilgi.BackgroundColor3 = TEMA.ustBar; pathBilgi.BackgroundTransparency = 0.15; pathBilgi.Text = "Kayitli Konum: 0"
@@ -589,6 +701,32 @@ toggleEkle(pages.Utility, 1, 146, "PACKET LOG", "packetLog")
 local hopBtn = Instance.new("TextButton", pages.Utility); hopBtn.Size = UDim2.new(0.49, 0, 0, 32); hopBtn.Position = UDim2.new(0.51, 0, 0, 2)
 hopBtn.BackgroundColor3 = TEMA.vurgu; hopBtn.Text = "SERVER HOP"; hopBtn.TextColor3 = Color3.new(1, 1, 1); hopBtn.Font = Enum.Font.GothamBold; hopBtn.TextSize = 11
 Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 8)
+local hopAraniyor = false
+hopBtn.MouseButton1Click:Connect(function()
+    if hopAraniyor then return end
+    hopAraniyor = true
+    bildir("Sunucu araniyor...", "bilgi")
+    task.spawn(function()
+        local ok, sonuc = pcall(function()
+            local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+            return HttpService:JSONDecode(game:HttpGet(url))
+        end)
+        if not ok or type(sonuc) ~= "table" or type(sonuc.data) ~= "table" then
+            bildir("Sunucu listesi alinamadi", "hata"); hopAraniyor = false; return
+        end
+        local adaylar = {}
+        for _, s in ipairs(sonuc.data) do
+            if s.id ~= game.JobId and s.playing and s.maxPlayers and s.playing < s.maxPlayers - 1 then
+                table.insert(adaylar, s.id)
+            end
+        end
+        if #adaylar == 0 then bildir("Uygun sunucu bulunamadi", "hata"); hopAraniyor = false; return end
+        bildir("Yeni sunucuya geciliyor...", "basari")
+        local tpOk = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, adaylar[math.random(1, #adaylar)], player) end)
+        if not tpOk then bildir("Gecis basarisiz", "hata") end
+        task.wait(5); hopAraniyor = false
+    end)
+end)
 local testBildirimBtn = Instance.new("TextButton", pages.Utility); testBildirimBtn.Size = UDim2.new(0.49, 0, 0, 32); testBildirimBtn.Position = UDim2.new(0.51, 0, 0, 38)
 testBildirimBtn.BackgroundColor3 = TEMA.elemanAktif; testBildirimBtn.Text = "BILDIRIM TEST"; testBildirimBtn.TextColor3 = TEMA.yazi; testBildirimBtn.Font = Enum.Font.GothamBold; testBildirimBtn.TextSize = 11
 Instance.new("UICorner", testBildirimBtn).CornerRadius = UDim.new(0, 8)
@@ -602,12 +740,110 @@ fpsBtn.BackgroundColor3 = TEMA.vurgu; fpsBtn.Text = "FPS UNLOCK (240)"; fpsBtn.T
 Instance.new("UICorner", fpsBtn).CornerRadius = UDim.new(0, 8)
 fpsBtn.MouseButton1Click:Connect(function() local ok = pcall(function() setfpscap(240) end); if ok then bildir("FPS 240 yapildi", "basari") else bildir("Desteklenmiyor", "hata") end end)
 
+-- ===================== FPS BOOST (AYARLAR SEKMESI) =====================
+local Lighting = game:GetService("Lighting")
+local fpsKategoriler = { golge = "fpsGolge", materyal = "fpsMateryal", efekt = "fpsEfekt", sis = "fpsSis", kalite = "fpsKalite" }
+local fpsOrj, fpsVersiyon = {}, {}
+for kat in pairs(fpsKategoriler) do fpsOrj[kat] = setmetatable({}, { __mode = "k" }); fpsVersiyon[kat] = 0 end
+local fpsEfektSiniflari = { "ParticleEmitter", "Trail", "Beam", "Smoke", "Fire", "Sparkles", "BloomEffect", "BlurEffect", "DepthOfFieldEffect", "SunRaysEffect" }
+
+local function fpsKaydet(kat, inst, prop, yeni)
+    local ok, eski = pcall(function() return inst[prop] end)
+    if not ok then return end
+    local t = fpsOrj[kat][inst]; if not t then t = {}; fpsOrj[kat][inst] = t end
+    if t[prop] == nil then t[prop] = eski end
+    pcall(function() inst[prop] = yeni end)
+end
+
+local function fpsNesne(kat, o)
+    if kat == "golge" then
+        if o:IsA("BasePart") then fpsKaydet(kat, o, "CastShadow", false) end
+    elseif kat == "materyal" then
+        if o:IsA("BasePart") and not o:IsA("Terrain") and not o:IsDescendantOf(markerKlasor) then
+            fpsKaydet(kat, o, "Material", Enum.Material.SmoothPlastic); fpsKaydet(kat, o, "Reflectance", 0)
+        end
+    elseif kat == "efekt" then
+        for _, s in ipairs(fpsEfektSiniflari) do if o:IsA(s) then fpsKaydet(kat, o, "Enabled", false); break end end
+    elseif kat == "sis" then
+        if o:IsA("Atmosphere") then fpsKaydet(kat, o, "Density", 0); fpsKaydet(kat, o, "Haze", 0) end
+    end
+end
+
+local function fpsGeriAl(kat)
+    fpsVersiyon[kat] = fpsVersiyon[kat] + 1
+    for inst, props in pairs(fpsOrj[kat]) do
+        for p, val in pairs(props) do pcall(function() inst[p] = val end) end
+    end
+    table.clear(fpsOrj[kat])
+end
+
+local function fpsUygula(kat)
+    if not ayarlar[fpsKategoriler[kat]] then fpsGeriAl(kat); return end
+    fpsVersiyon[kat] = fpsVersiyon[kat] + 1; local v = fpsVersiyon[kat]
+    if kat == "golge" then fpsKaydet(kat, Lighting, "GlobalShadows", false)
+    elseif kat == "sis" then fpsKaydet(kat, Lighting, "FogEnd", 9e9)
+    elseif kat == "kalite" then pcall(function() fpsKaydet(kat, settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01) end); return end
+    task.spawn(function()
+        local n = 0
+        for _, kok in ipairs({ workspace, Lighting }) do
+            for _, o in ipairs(kok:GetDescendants()) do
+                if fpsVersiyon[kat] ~= v or not scriptCalisiyor then return end
+                fpsNesne(kat, o); n = n + 1
+                if n % 400 == 0 then task.wait() end
+            end
+        end
+    end)
+end
+
+local function fpsYeniNesne(o)
+    for kat, anahtar in pairs(fpsKategoriler) do
+        if kat ~= "kalite" and ayarlar[anahtar] then fpsNesne(kat, o) end
+    end
+end
+local fpsConn1 = workspace.DescendantAdded:Connect(fpsYeniNesne)
+local fpsConn2 = Lighting.DescendantAdded:Connect(fpsYeniNesne)
+
+local function fpsHepsiniUygula() for kat in pairs(fpsKategoriler) do fpsUygula(kat) end end
+local function fpsTemizle()
+    if fpsConn1 then fpsConn1:Disconnect() end; if fpsConn2 then fpsConn2:Disconnect() end
+    for kat in pairs(fpsKategoriler) do fpsGeriAl(kat) end
+end
+
+toggleEkle(pages.Ayarlar, 1, 2, "GOLGELERI KALDIR", "fpsGolge", function() fpsUygula("golge") end)
+toggleEkle(pages.Ayarlar, 2, 2, "EFEKT/PARTICLE KAPAT", "fpsEfekt", function() fpsUygula("efekt") end)
+toggleEkle(pages.Ayarlar, 1, 38, "MATERYAL SADELESTIR", "fpsMateryal", function() fpsUygula("materyal") end)
+toggleEkle(pages.Ayarlar, 2, 38, "SIS/ATMOSFER KALDIR", "fpsSis", function() fpsUygula("sis") end)
+toggleEkle(pages.Ayarlar, 1, 74, "DUSUK GRAFIK KALITESI", "fpsKalite", function() fpsUygula("kalite") end)
+local fpsHepsiBtn = Instance.new("TextButton", pages.Ayarlar); fpsHepsiBtn.Size = UDim2.new(0.49, 0, 0, 32); fpsHepsiBtn.Position = UDim2.new(0.51, 0, 0, 74)
+fpsHepsiBtn.TextColor3 = Color3.new(1, 1, 1); fpsHepsiBtn.Font = Enum.Font.GothamBold; fpsHepsiBtn.TextSize = 11
+Instance.new("UICorner", fpsHepsiBtn).CornerRadius = UDim.new(0, 8)
+local function fpsHepsiAcikMi() for _, a in pairs(fpsKategoriler) do if not ayarlar[a] then return false end end return true end
+table.insert(uiSenkron, function()
+    local hepsi = fpsHepsiAcikMi()
+    fpsHepsiBtn.Text = hepsi and "FPS BOOST: HEPSINI KAPAT" or "FPS BOOST: HEPSINI AC"
+    fpsHepsiBtn.BackgroundColor3 = hepsi and TEMA.kapali or TEMA.vurgu
+end)
+fpsHepsiBtn.MouseButton1Click:Connect(function()
+    local yeni = not fpsHepsiAcikMi()
+    for _, a in pairs(fpsKategoriler) do ayarlar[a] = yeni end
+    fpsHepsiniUygula()
+    for _, fn in ipairs(uiSenkron) do fn() end
+    bildir(yeni and "FPS boost acildi" or "Orijinal ayarlar geri yuklendi", "basari")
+end)
+local fpsBilgi = Instance.new("TextLabel", pages.Ayarlar); fpsBilgi.Size = UDim2.new(1, 0, 0, 44); fpsBilgi.Position = UDim2.new(0, 0, 0, 110)
+fpsBilgi.BackgroundColor3 = TEMA.ustBar; fpsBilgi.BackgroundTransparency = 0.15; fpsBilgi.TextWrapped = true
+fpsBilgi.Text = "Kapatinca degisen her sey eski haline doner. Materyal sadelestirme oyunun gorunumunu degistirir, en cok FPS veren ayar golge + efekt + dusuk kalite."
+fpsBilgi.TextColor3 = Color3.fromRGB(255, 195, 80); fpsBilgi.Font = Enum.Font.GothamMedium; fpsBilgi.TextSize = 10
+Instance.new("UICorner", fpsBilgi).CornerRadius = UDim.new(0, 8)
+-- =====================================================================
+
 toggleEkle(pages.Market, 1, 2, "MARKET SNIPER", "marketSniper")
 toggleEkle(pages.Market, 1, 38, "OTO AL (RISKLI)", "marketOtoAl")
 toggleEkle(pages.Market, 1, 74, "SAFE MOD", "marketSafeMod")
 toggleEkle(pages.Market, 1, 110, "FULL TARAMA", "marketFullTarama")
 inputEkle(pages.Market, 2, 2, "Esik (%):", "marketEsik", false, 10, 95)
 inputEkle(pages.Market, 2, 38, "Max Fiyat:", "marketMaxFiyat", false, 1, nil)
+inputEkle(pages.Market, 2, 110, "Full Max Item:", "marketFullMaxItem", false, 5, 200)
 inputEkle(pages.Market, 1, 146, "Tarama Aralik:", "marketTaramaAralik", false, 5, 60)
 inputEkle(pages.Market, 2, 146, "Max Adet:", "marketMaxAdet", false, 1, 99)
 local marketItemBox = Instance.new("TextBox", pages.Market); marketItemBox.Size = UDim2.new(0.65, 0, 0, 32); marketItemBox.Position = UDim2.new(0, 0, 0, 182)
@@ -657,33 +893,55 @@ marketEkleBtn.MouseButton1Click:Connect(function()
     bildir("Eklendi: " .. (itemNameMap[id] or tostring(id)), "basari"); marketListeYenile()
 end)
 
+local marketGorulen, marketGorulenSayi = {}, 0
+local marketFullKuyruk, marketKuyrukSet, marketBrowseSkip = {}, {}, 0
+local function listingAnahtar(id)
+    if type(id) == "table" then return tostring(id.first) .. "-" .. tostring(id.second) .. "-" .. tostring(id.third) end
+    return tostring(id)
+end
+
 pcall(function()
     if packets.MarketPayload and packets.MarketPayload.listen then
         packets.MarketPayload.listen(function(data)
-            if not data or not data.item then return end
+            if not scriptCalisiyor or not data then return end
+            -- FULL TARAMA: browse sonucundaki itemleri itemView icin kuyruga al, sayfayi ilerlet
+            if data.browse and data.browse.items then
+                for _, b in ipairs(data.browse.items) do
+                    if b.itemId and not marketKuyrukSet[b.itemId] then marketKuyrukSet[b.itemId] = true; table.insert(marketFullKuyruk, b.itemId) end
+                end
+                local sonraki = (data.browse.skip or 0) + #data.browse.items
+                if #data.browse.items == 0 or sonraki >= (data.browse.total or 0) then marketBrowseSkip = 0 else marketBrowseSkip = sonraki end
+            end
+            if not data.item then return end
             local it = data.item; if not it.itemId then return end
             local rap = 0
             if it.rapHistoryTenths and #it.rapHistoryTenths > 0 then
-                local t, s = 0, 0
-                for i = math.max(1, #it.rapHistoryTenths - 9), #it.rapHistoryTenths do t = t + it.rapHistoryTenths[i]; s = s + 1 end
-                rap = s > 0 and (t / s) or 0
+                local t, s2 = 0, 0
+                for i = math.max(1, #it.rapHistoryTenths - 9), #it.rapHistoryTenths do t = t + it.rapHistoryTenths[i]; s2 = s2 + 1 end
+                rap = s2 > 0 and (t / s2) or 0
             end
             if ayarlar.marketSafeMod and rap < 10 then return end
             marketCache[it.itemId] = { rap = rap, listings = it.listings or {}, sonKontrol = os.time() }
             if ayarlar.marketSniper and rap > 0 then
+                if marketGorulenSayi > 1000 then marketGorulen = {}; marketGorulenSayi = 0 end
                 for _, lst in ipairs(it.listings or {}) do
+                    if lst.userId == player.UserId then continue end
                     if lst.priceTenths and lst.quantity and lst.priceTenths > 0 then
-                        local indirim = (1 - (lst.priceTenths / rap)) * 100
-                        if indirim >= ayarlar.marketEsik then
-                            local fiyatCoin = lst.priceTenths / 10
-                            if fiyatCoin <= ayarlar.marketMaxFiyat then
-                                local isim = itemNameMap[it.itemId] or ("ID:" .. tostring(it.itemId))
-                                table.insert(marketSonFirsatlar, 1, { isim = isim, fiyat = fiyatCoin, rap = rap / 10, indirim = indirim, listingId = lst.listingId, quantity = lst.quantity, zaman = os.time() })
-                                while #marketSonFirsatlar > 20 do table.remove(marketSonFirsatlar) end
-                                bildir(string.format("FIRSAT: %s %.0f c (-%%%.0f)", isim, fiyatCoin, indirim), "basari")
-                                marketFirsatYenile()
-                                if ayarlar.marketOtoAl then
-                                    pcall(function() packets.MarketRequest.send({ buy = { listingId = lst.listingId, quantity = math.min(lst.quantity, ayarlar.marketMaxAdet), expectedPriceTenths = lst.priceTenths } }) end)
+                        local anahtar = listingAnahtar(lst.listingId)
+                        if not marketGorulen[anahtar] then
+                            local indirim = (1 - (lst.priceTenths / rap)) * 100
+                            if indirim >= ayarlar.marketEsik then
+                                local fiyatCoin = lst.priceTenths / 10
+                                if fiyatCoin <= ayarlar.marketMaxFiyat then
+                                    marketGorulen[anahtar] = true; marketGorulenSayi = marketGorulenSayi + 1
+                                    local isim = itemNameMap[it.itemId] or ("ID:" .. tostring(it.itemId))
+                                    table.insert(marketSonFirsatlar, 1, { isim = isim, fiyat = fiyatCoin, rap = rap / 10, indirim = indirim, listingId = lst.listingId, quantity = lst.quantity, zaman = os.time() })
+                                    while #marketSonFirsatlar > 20 do table.remove(marketSonFirsatlar) end
+                                    bildir(string.format("FIRSAT: %s %.0f c (-%%%.0f)", isim, fiyatCoin, indirim), "basari")
+                                    marketFirsatYenile()
+                                    if ayarlar.marketOtoAl then
+                                        pcall(function() packets.MarketRequest.send({ buy = { listingId = lst.listingId, quantity = math.min(lst.quantity, ayarlar.marketMaxAdet), expectedPriceTenths = lst.priceTenths } }) end)
+                                    end
                                 end
                             end
                         end
@@ -698,15 +956,20 @@ local function marketItemTara(itemId)
     pcall(function() packets.MarketRequest.send({ itemView = { itemId = itemId, listingType = ayarlar.marketListingType, order = 1, skip = 0 } }) end)
 end
 local function marketFullTara()
-    pcall(function() packets.MarketRequest.send({ browse = { query = "", sort = 1, listingType = ayarlar.marketListingType, skip = 0 } }) end)
+    pcall(function() packets.MarketRequest.send({ browse = { query = "", sort = 1, listingType = ayarlar.marketListingType, skip = marketBrowseSkip } }) end)
 end
 task.spawn(function()
     while scriptCalisiyor do
         task.wait(1)
         if ayarlar.marketSniper then
             if ayarlar.marketFullTarama then
-                local g = ayarlar.marketSafeMod and (ayarlar.marketTaramaAralik * 2) or ayarlar.marketTaramaAralik
-                marketFullTara(); task.wait(g)
+                marketFullTara(); task.wait(ayarlar.marketSafeMod and 3 or 2)
+                local islenen = 0
+                while #marketFullKuyruk > 0 and islenen < ayarlar.marketFullMaxItem and ayarlar.marketSniper and ayarlar.marketFullTarama and scriptCalisiyor do
+                    local id = table.remove(marketFullKuyruk, 1); marketKuyrukSet[id] = nil
+                    marketItemTara(id); islenen = islenen + 1
+                    task.wait(ayarlar.marketSafeMod and 3 or 2)
+                end
             end
             if #ayarlar.marketTakipListesi > 0 then
                 local simdi = os.time()
@@ -753,7 +1016,7 @@ local function configYukle(ad)
     end end end
     if veri.pathNoktalari then pathNoktalari = veri.pathNoktalari; markerlariYenile() end
     if veri.marketTakipListesi then ayarlar.marketTakipListesi = veri.marketTakipListesi; marketListeYenile() end
-    for _, fn in ipairs(uiSenkron) do fn() end; espTemizleHepsi(); espGuncelle()
+    for _, fn in ipairs(uiSenkron) do fn() end; espTemizleHepsi(); espGuncelle(); fpsHepsiniUygula()
     bildir("Config yuklendi: " .. ad, "basari")
 end
 local function configListesiniYenile()
@@ -798,15 +1061,19 @@ end)
 sekmeSec("Eat"); configListesiniYenile()
 local baslangicAuto = autoLoadOku(); if baslangicAuto ~= "" then configYukle(baslangicAuto) end
 
-local function pitchTetikle()
-    local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum or hum.Health <= 0 then return end
-    local duvar = enIyiDuvarBul(); if not duvar then bildir("Duvar malzemesi yok", "hata"); return end
+local function pitchHedefBul(hrp, char)
     local hedefRoot, hedefMesafe = nil, math.huge
     local pf = workspace:FindFirstChild("Players")
-    if pf then for _, e in ipairs(pf:GetChildren()) do if e ~= char and not tribeUyesiMi(e) then local r = e:FindFirstChild("HumanoidRootPart"); if r then local m = (r.Position - hrp.Position).Magnitude; if m < hedefMesafe and m <= ayarlar.pitchMenzil then hedefMesafe = m; hedefRoot = r end end end end end
-    if not hedefRoot then bildir("Yakin dusman yok", "hata"); return end
-    bildir("Pitch basladi: " .. math.floor(hedefMesafe) .. "m", "bilgi")
+    if pf then for _, e in ipairs(pf:GetChildren()) do
+        if e ~= char and not tribeUyesiMi(e) then
+            local r = e:FindFirstChild("HumanoidRootPart")
+            if r then local m = (r.Position - hrp.Position).Magnitude; if m < hedefMesafe and m <= ayarlar.pitchMenzil then hedefMesafe = m; hedefRoot = r end end
+        end
+    end end
+    return hedefRoot, hedefMesafe
+end
+
+local function pitchKonumlariUret(hedefRoot)
     local hp = hedefRoot.Position; local yr = ayarlar.pitchBosluk; local konumlar = {}
     if ayarlar.pitchMod == "360" then
         local ds = 6; local aa = (math.pi * 2) / ds; local ba = math.rad(math.random(0, 59))
@@ -826,17 +1093,40 @@ local function pitchTetikle()
         table.insert(konumlar, hp + r * yg); table.insert(konumlar, hp - r * yg)
     end
     if ayarlar.pitchInsanGibi then for i = #konumlar, 2, -1 do local j = math.random(1, i); konumlar[i], konumlar[j] = konumlar[j], konumlar[i] end end
+    return konumlar, hp
+end
+
+-- devamMi() false donerse yerlestirme durur. Donus: (yerlestirilen adet, malzeme bitti mi)
+local function pitchYerlestir(konumlar, hp, devamMi)
+    local y = 0
+    for _, k in ipairs(konumlar) do
+        if not scriptCalisiyor or not devamMi() then break end
+        local hd = enIyiDuvarBul(); if not hd then return y, true end
+        local cf = CFrame.lookAt(k, hp)
+        if ayarlar.pitchInsanGibi then cf = cf * CFrame.Angles(math.rad(math.random(-3, 3)), math.rad(math.random(-8, 8)), math.rad(math.random(-3, 3))) end
+        local g = ayarlar.pitchAralik; if ayarlar.pitchInsanGibi then g = g + (math.random(5, 25) / 100) end
+        pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
+        y = y + 1; task.wait(g)
+    end
+    return y, false
+end
+
+local function pitchSikistirKill()
+    if ayarlar.pitchSikistiriciKill and ayarlar.killauraAktif then ayarlar.killauraMenzil = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 3) end
+end
+
+local function pitchTetikle()
+    local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return end
+    if not enIyiDuvarBul() then bildir("Duvar malzemesi yok", "hata"); return end
+    local hedefRoot, hedefMesafe = pitchHedefBul(hrp, char)
+    if not hedefRoot then bildir("Yakin dusman yok", "hata"); return end
+    bildir("Pitch basladi: " .. math.floor(hedefMesafe) .. "m", "bilgi")
+    local konumlar, hp = pitchKonumlariUret(hedefRoot)
     task.spawn(function()
-        for _, k in ipairs(konumlar) do
-            if not scriptCalisiyor then break end
-            local hd = enIyiDuvarBul(); if not hd then bildir("Malzeme bitti", "hata"); break end
-            local cf = CFrame.lookAt(k, hp)
-            if ayarlar.pitchInsanGibi then cf = cf * CFrame.Angles(math.rad(math.random(-3, 3)), math.rad(math.random(-8, 8)), math.rad(math.random(-3, 3))) end
-            local g = ayarlar.pitchAralik; if ayarlar.pitchInsanGibi then g = g + (math.random(5, 25) / 100) end
-            pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
-            task.wait(g)
-        end
-        if ayarlar.pitchSikistiriciKill and ayarlar.killauraAktif then ayarlar.killauraMenzil = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 3) end
+        local _, bitti = pitchYerlestir(konumlar, hp, function() return true end)
+        if bitti then bildir("Malzeme bitti", "hata") end
+        pitchSikistirKill()
     end)
 end
 _G.BoogaPitchTetikle = pitchTetikle
@@ -919,50 +1209,89 @@ task.spawn(function()
         if not ayarlar.autoPitch then task.wait(0.5); continue end
         local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum or hum.Health <= 0 then task.wait(0.5); continue end
-        local duvar = enIyiDuvarBul(); if not duvar then task.wait(1); continue end
-        local hedefRoot, hedefMesafe = nil, math.huge
-        local pf = workspace:FindFirstChild("Players")
-        if pf then for _, e in ipairs(pf:GetChildren()) do if e ~= char and not tribeUyesiMi(e) then local r = e:FindFirstChild("HumanoidRootPart"); if r then local m = (r.Position - hrp.Position).Magnitude; if m < hedefMesafe and m <= ayarlar.pitchMenzil then hedefMesafe = m; hedefRoot = r end end end end end
+        if not enIyiDuvarBul() then task.wait(1); continue end
+        local hedefRoot = pitchHedefBul(hrp, char)
         if not hedefRoot then task.wait(0.3); continue end
         if ayarlar.pitchInsanGibi and math.random(1, 100) <= 5 then task.wait(math.random(100, 300) / 100); continue end
         if ayarlar.pitchInsanGibi then task.wait(math.random(30, 120) / 100) end
-        local hp = hedefRoot.Position; local yr = ayarlar.pitchBosluk; local konumlar = {}
-        if ayarlar.pitchMod == "360" then
-            local ds = 6; local aa = (math.pi * 2) / ds; local ba = math.rad(math.random(0, 59))
-            for i = 1, ds do local a = ba + (i - 1) * aa; if ayarlar.pitchInsanGibi then a = a + math.rad(math.random(-12, 12)) end
-                local rh = ayarlar.pitchInsanGibi and (1 + (math.random(-15, 15) / 100)) or 1
-                local o = Vector3.new(math.cos(a) * yr * rh, 0, math.sin(a) * yr * rh); local atla = (ayarlar.pitchInsanGibi and i > 1 and math.random(1, 100) <= 15)
-                if not atla then table.insert(konumlar, hp + o) end end
-        elseif ayarlar.pitchMod == "Kutu" then local cf = hedefRoot.CFrame; local r, l = cf.RightVector, cf.LookVector; local yg = yr / 2; if ayarlar.pitchInsanGibi then yg = yg * (1 + math.random(-10, 10) / 100) end
-            table.insert(konumlar, hp + r * yg); table.insert(konumlar, hp - r * yg); table.insert(konumlar, hp + l * yg); table.insert(konumlar, hp - l * yg)
-        else local cf = hedefRoot.CFrame; local r = cf.RightVector; local yg = yr / 2; table.insert(konumlar, hp + r * yg); table.insert(konumlar, hp - r * yg) end
-        if ayarlar.pitchInsanGibi then for i = #konumlar, 2, -1 do local j = math.random(1, i); konumlar[i], konumlar[j] = konumlar[j], konumlar[i] end end
-        local y = 0
-        for _, k in ipairs(konumlar) do
-            if not ayarlar.autoPitch or not scriptCalisiyor then break end
-            local hd = enIyiDuvarBul(); if not hd then if y > 0 then bildir("Duvar malzemesi bitti", "hata") end; ayarlar.autoPitch = false; for _, fn in ipairs(uiSenkron) do fn() end; break end
-            local cf = CFrame.lookAt(k, hp); if ayarlar.pitchInsanGibi then cf = cf * CFrame.Angles(math.rad(math.random(-3, 3)), math.rad(math.random(-8, 8)), math.rad(math.random(-3, 3))) end
-            local g = ayarlar.pitchAralik; if ayarlar.pitchInsanGibi then g = g + (math.random(5, 25) / 100) end
-            pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end); y = y + 1; task.wait(g)
+        local konumlar, hp = pitchKonumlariUret(hedefRoot)
+        local y, bitti = pitchYerlestir(konumlar, hp, function() return ayarlar.autoPitch end)
+        if bitti then
+            if y > 0 then bildir("Duvar malzemesi bitti", "hata") end
+            ayarlar.autoPitch = false; for _, fn in ipairs(uiSenkron) do fn() end
         end
-        if ayarlar.pitchSikistiriciKill and y > 0 and ayarlar.killauraAktif then ayarlar.killauraMenzil = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 3) end
+        if y > 0 then pitchSikistirKill() end
         if ayarlar.pitchInsanGibi then task.wait(math.random(50, 200) / 100) else task.wait(0.3) end
     end
 end)
 
+-- AUTO-RESPAWN: LoadCharacter sadece sunucuda calisir, o yuzden olum ekranindaki respawn butonunu bulup tikliyoruz
+local GuiService = game:GetService("GuiService")
+local function guiGorunurMu(g)
+    local x = g
+    while x and x ~= pgui do
+        if x:IsA("GuiObject") and not x.Visible then return false end
+        if x:IsA("ScreenGui") and not x.Enabled then return false end
+        x = x.Parent
+    end
+    return true
+end
+local function respawnButonuBul()
+    for _, d in ipairs(pgui:GetDescendants()) do
+        if d:IsA("TextButton") or d:IsA("ImageButton") then
+            local txt = d:IsA("TextButton") and d.Text:lower() or ""
+            if (txt:find("respawn") or d.Name:lower():find("respawn")) and guiGorunurMu(d) then return d end
+        end
+    end
+    return nil
+end
+local function guiTikla(btn)
+    local tiklandi = false
+    if getconnections then
+        pcall(function()
+            for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire(); tiklandi = true end
+        end)
+    end
+    if not tiklandi and firesignal then tiklandi = pcall(function() firesignal(btn.MouseButton1Click) end) end
+    if not tiklandi then
+        local sgui = btn:FindFirstAncestorOfClass("ScreenGui")
+        local inset = (sgui and sgui.IgnoreGuiInset) and Vector2.new(0, 0) or GuiService:GetGuiInset()
+        local pos, size = btn.AbsolutePosition, btn.AbsoluteSize
+        local cx, cy = pos.X + size.X / 2 + inset.X, pos.Y + size.Y / 2 + inset.Y
+        pcall(function() VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0); task.wait(0.03); VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0) end)
+    end
+end
+local respawnLogYapildi = false
 task.spawn(function()
     while scriptCalisiyor do
         task.wait(1.5)
         if not ayarlar.autoRespawn then continue end
         local char = player.Character; local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health <= 0 then task.wait(0.8); pcall(function() player:LoadCharacter() end) end
+        if hum and hum.Health <= 0 then
+            task.wait(0.8)
+            local btn = respawnButonuBul()
+            if btn then
+                guiTikla(btn); respawnLogYapildi = false
+                bildir("Respawn butonuna tiklandi", "bilgi"); task.wait(2)
+            elseif not respawnLogYapildi then
+                respawnLogYapildi = true
+                bildir("Respawn butonu bulunamadi (Alt+L log)", "hata")
+                local n = 0
+                for _, d in ipairs(pgui:GetDescendants()) do
+                    if (d:IsA("TextButton") or d:IsA("ImageButton")) and guiGorunurMu(d) then
+                        logYaz("RESPAWN", d:GetFullName() .. (d:IsA("TextButton") and (" | " .. d.Text) or ""), Color3.fromRGB(255, 195, 80))
+                        n = n + 1; if n >= 20 then break end
+                    end
+                end
+            end
+        else respawnLogYapildi = false end
     end
 end)
 
-player.Idled:Connect(function() if not ayarlar.antiAfk then return end; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end)
+baglaFn(player.Idled, function() if not ayarlar.antiAfk then return end; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end)
 
 local unclaimedDailies = {}
-pcall(function() if packets.UpdateDailyRewards and packets.UpdateDailyRewards.listen then packets.UpdateDailyRewards.listen(function(d) if d and d.unclaimed then unclaimedDailies = d.unclaimed end end) end end)
+pcall(function() if packets.UpdateDailyRewards and packets.UpdateDailyRewards.listen then packets.UpdateDailyRewards.listen(function(d) if scriptCalisiyor and d and d.unclaimed then unclaimedDailies = d.unclaimed end end) end end)
 task.spawn(function()
     while scriptCalisiyor do task.wait(3)
         if ayarlar.autoDaily and #unclaimedDailies > 0 then for _, idx in ipairs(unclaimedDailies) do pcall(function() packets.ClaimDailyReward.send(idx) end); task.wait(0.8) end; bildir("Gunluk oduller alindi", "basari"); unclaimedDailies = {} end
@@ -974,6 +1303,7 @@ local function packetLogAc()
     if packetLogBagli then return end; packetLogBagli = true
     for isim, pkt in pairs(packets) do if type(pkt) == "table" and pkt.listen then pcall(function()
         pkt.listen(function(data)
+            if not scriptCalisiyor then return end
             local renk = Color3.fromRGB(150, 200, 255)
             if isim:find("Update") or isim:find("Payload") then renk = Color3.fromRGB(80, 220, 100) elseif isim:find("Item") or isim:find("Tool") then renk = Color3.fromRGB(255, 200, 80) end
             logYaz("PKT", isim, renk)
@@ -996,7 +1326,7 @@ local function deathHandler(char)
     hum.Died:Connect(function() local hrp = char:FindFirstChild("HumanoidRootPart"); if hrp then sonOlumPos = { x = hrp.Position.X, y = hrp.Position.Y, z = hrp.Position.Z }; bildir("Olum noktasi kaydedildi", "bilgi") end end)
 end
 if player.Character then deathHandler(player.Character) end
-player.CharacterAdded:Connect(deathHandler)
+baglaFn(player.CharacterAdded, deathHandler)
 
 local eatBirikim, pickupSayac, espTaramaSayac = 0, 0, 0
 local conn3 = RunService.Heartbeat:Connect(function(dt)
@@ -1040,5 +1370,9 @@ sekmeSec("Eat")
 _G.BoogaHubTemizle = function()
     scriptCalisiyor = false; packetLogBagli = false; _G.BoogaPitchTetikle = nil
     if conn1 then conn1:Disconnect() end; if conn2 then conn2:Disconnect() end; if conn3 then conn3:Disconnect() end
+    if fpsTemizle then fpsTemizle() end
+    for _, c in ipairs(baglantilar) do pcall(function() c:Disconnect() end) end
+    table.clear(baglantilar)
+    if sg then pcall(function() sg:Destroy() end) end
     if markerKlasor then markerKlasor:Destroy() end; espTemizleHepsi()
 end
