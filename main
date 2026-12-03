@@ -59,7 +59,7 @@ marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik =
 marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
 marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50,
 eventEsp = false, eventYuru = false, eventMenzil = 800, boltTusu = Enum.KeyCode.Z, boltMenzil = 80, boltAralik = 0.2, yayAim = false, yayMenzil = 150,
-ciftlikEkim = false, ciftlikHasat = false, ciftlikKos = false, tohumAdi = "Bloodfruit", ciftlikMenzil = 7, hasatMenzil = 10, kosMenzil = 500
+ciftlikEkim = false, ciftlikHasat = false, ciftlikKos = false, tohumAdi = "Bloodfruit", ciftlikMenzil = 7, hasatMenzil = 10, kosMenzil = 500, ekimAralik = 0.25, hasatAralik = 0.1
 }
 local guncelAclik = 100
 local aclikDinleniyor = false
@@ -1695,7 +1695,7 @@ local CS = game:GetService("CollectionService")
 local itemIDS
 pcall(function() itemIDS = require(RS.Modules.data.itemIDS) end)
 local durumL = Instance.new("TextLabel", pages.Farm)
-durumL.Size = UDim2.new(1, 0, 0, 40); durumL.Position = UDim2.new(0, 0, 0, 142)
+durumL.Size = UDim2.new(1, 0, 0, 40); durumL.Position = UDim2.new(0, 0, 0, 176)
 durumL.BackgroundTransparency = 1; durumL.TextColor3 = TEMA.altYazi
 durumL.Font = Enum.Font.Code; durumL.TextSize = 10; durumL.TextWrapped = true
 durumL.TextXAlignment = Enum.TextXAlignment.Left; durumL.TextYAlignment = Enum.TextYAlignment.Top
@@ -1737,7 +1737,7 @@ return liste
 end
 task.spawn(function()
 while scriptCalisiyor do
-task.wait(0.9)
+task.wait(ayarlar.ekimAralik)
 if ayarlar.ciftlikEkim then
 pcall(function()
 local mr = benimRoot(); if not mr then return end
@@ -1746,7 +1746,7 @@ if not id then durum("Ekim: tohum adi gecersiz: " .. tostring(ayarlar.tohumAdi))
 local en, em = nil, ayarlar.ciftlikMenzil
 for _, k in ipairs(kutular()) do
 local p = pozisyon(k)
-if p and (sonEkim[k] == nil or os.clock() - sonEkim[k] > 3) then
+if p and (sonEkim[k] == nil or os.clock() - sonEkim[k] > 1.5) then
 local m = (p - mr.Position).Magnitude
 if m <= em then en, em = k, m end
 end
@@ -1762,14 +1762,14 @@ end
 end)
 task.spawn(function()
 while scriptCalisiyor do
-task.wait(0.35)
+task.wait(ayarlar.hasatAralik)
 if ayarlar.ciftlikHasat then
 pcall(function()
 local mr = benimRoot(); if not mr then return end
 for _, u in ipairs(urunler()) do
 local p = pozisyon(u)
 if p and (p - mr.Position).Magnitude <= ayarlar.hasatMenzil
-and (sonHasat[u] == nil or os.clock() - sonHasat[u] > 1.2) then
+and (sonHasat[u] == nil or os.clock() - sonHasat[u] > 0.6) then
 sonHasat[u] = os.clock()
 local id = u:GetAttribute("EntityID")
 if id then
@@ -1777,7 +1777,6 @@ packets.Pickup.send(id)
 hasat = hasat + 1
 durum(string.format("Hasat: %d gonderildi | ekim: %d | etiket Pickup: %s", hasat, ekilen, tostring(CS:HasTag(u, "Pickup"))))
 end
-break
 end
 end
 end)
@@ -1820,6 +1819,8 @@ inputEkle(pages.Farm, 2, 34, "Tohum adi:", "tohumAdi", true)
 inputEkle(pages.Farm, 1, 74, "Ekim menzil:", "ciftlikMenzil", false, 2, 40)
 inputEkle(pages.Farm, 2, 74, "Hasat menzil:", "hasatMenzil", false, 2, 40)
 inputEkle(pages.Farm, 1, 108, "Kos menzil:", "kosMenzil", false, 20, 3000)
+inputEkle(pages.Farm, 2, 108, "Ekim aralik:", "ekimAralik", false, 0.05, 5)
+inputEkle(pages.Farm, 1, 142, "Hasat aralik:", "hasatAralik", false, 0.03, 5)
 end
 local function configListesiniYenile()
 for _, c in ipairs(cfgListScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
