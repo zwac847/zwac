@@ -59,7 +59,8 @@ marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik =
 marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
 marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50,
 eventEsp = false, eventYuru = false, eventMenzil = 800, boltTusu = Enum.KeyCode.Z, boltMenzil = 80, boltAralik = 0.2, yayAim = false, yayMenzil = 150,
-ciftlikEkim = false, ciftlikHasat = false, ciftlikKos = false, tohumAdi = "Bloodfruit", ciftlikMenzil = 7, hasatMenzil = 10, kosMenzil = 500, ekimAralik = 0.25, hasatAralik = 0.1
+ciftlikEkim = false, ciftlikHasat = false, ciftlikKos = false, tohumAdi = "Bloodfruit", ciftlikMenzil = 7, hasatMenzil = 10, kosMenzil = 500, ekimAralik = 0.25, hasatAralik = 0.1,
+killauraYapi = false, potHeal = false, healEsik = 35, healAdet = 3, potAralik = 0.5, potStr = false, strSure = 300
 }
 local guncelAclik = 100
 local aclikDinleniyor = false
@@ -449,7 +450,7 @@ tabButtons[ad].BackgroundColor3 = (ad == secilen) and TEMA.elemanAktif or TEMA.e
 tabButtons[ad].TextColor3 = (ad == secilen) and Color3.new(1, 1, 1) or TEMA.altYazi
 end
 end
-local sekmeAdlari = {"Eat", "Pickup", "Visuals", "Combat", "Path", "Event", "Farm", "Market", "Ayarlar", "Config"}
+local sekmeAdlari = {"Eat", "Pickup", "Visuals", "Combat", "Path", "Event", "Farm", "Pot", "Market", "Ayarlar", "Config"}
 for i, ad in ipairs(sekmeAdlari) do
 local btn = Instance.new("TextButton", tabBar)
 btn.Size = UDim2.new(1, -6, 0, 28)
@@ -1051,6 +1052,7 @@ killauraHedefLabel.BackgroundColor3 = TEMA.ustBar; killauraHedefLabel.Text = "He
 killauraHedefLabel.TextColor3 = TEMA.altYazi; killauraHedefLabel.Font = Enum.Font.Code; killauraHedefLabel.TextSize = 11
 Instance.new("UICorner", killauraHedefLabel).CornerRadius = UDim.new(0, 5)
 toggleEkle(pages.Combat, 1, 98, "TRIBE FILTRE", "tribeKontrol")
+toggleEkle(pages.Combat, 2, 98, "SAFE (YAPI DA VUR)", "killauraYapi")
 toggleEkle(pages.Combat, 1, 130, "AUTO-PITCH", "autoPitch", function(v)
 if v then tribeDinleBaslat() end
 end)
@@ -1099,6 +1101,7 @@ if gpe then return end
 if input.KeyCode == ayarlar.pitchTusu then pitchTetikle() end
 end)
 table.insert(ekTemizle, function() pitchConn:Disconnect() end)
+local yapiCache, yapiSon = {}, 0
 task.spawn(function()
 while scriptCalisiyor do
 if not ayarlar.killauraAktif then
@@ -1133,6 +1136,36 @@ if m < enYakinMesafe then enYakinMesafe = m; enYakinPos = r.Position end
 end
 end
 end
+end
+if ayarlar.killauraYapi then
+pcall(function()
+if os.clock() - yapiSon > 0.7 then
+yapiSon = os.clock(); yapiCache = {}
+local dep = workspace:FindFirstChild("Deployables")
+if dep then
+for _, d in ipairs(dep:GetChildren()) do
+local eid = d:GetAttribute("EntityID")
+if eid then
+local o = d:GetAttribute("owner")
+if not (o and (o == player.UserId or (ayarlar.tribeKontrol and (tribeUyeleri[o] or muttefikUye[o])))) then
+local ok, p = pcall(function() return d:GetPivot().Position end)
+if ok and (p - hrp.Position).Magnitude <= ayarlar.killauraMenzil + 40 then table.insert(yapiCache, { eid, p }) end
+end
+end
+end
+end
+end
+local yl = {}
+for _, y in ipairs(yapiCache) do
+local m = (y[2] - hrp.Position).Magnitude
+if m <= ayarlar.killauraMenzil then table.insert(yl, { m, y }) end
+end
+table.sort(yl, function(a, b) return a[1] < b[1] end)
+for i = 1, math.min(8, #yl) do
+table.insert(hedefler, yl[i][2][1])
+if yl[i][1] < enYakinMesafe then enYakinMesafe = yl[i][1]; enYakinPos = yl[i][2][2] end
+end
+end)
 end
 killauraHedefLabel.Text = "Hedef: " .. #hedefler
 killauraHedefLabel.TextColor3 = #hedefler > 0 and TEMA.acik or TEMA.altYazi
@@ -1822,6 +1855,110 @@ inputEkle(pages.Farm, 1, 108, "Kos menzil:", "kosMenzil", false, 20, 3000)
 inputEkle(pages.Farm, 2, 108, "Ekim aralik:", "ekimAralik", false, 0.05, 5)
 inputEkle(pages.Farm, 1, 142, "Hasat aralik:", "hasatAralik", false, 0.03, 5)
 end
+do
+local RS = ReplicatedStorage
+local gu, ids
+pcall(function() gu = require(RS.Modules.util.gameUtil) end)
+pcall(function() ids = require(RS.Modules.data.itemIDS) end)
+local idAd = {}
+if type(ids) == "table" then
+for k, v in pairs(ids) do
+if type(k) == "string" and type(v) == "number" then idAd[v] = k
+elseif type(k) == "number" and type(v) == "string" then idAd[k] = v end
+end
+end
+local dL = Instance.new("TextLabel", pages.Pot)
+dL.Size = UDim2.new(1, 0, 0, 60); dL.Position = UDim2.new(0, 0, 0, 108)
+dL.BackgroundTransparency = 1; dL.TextColor3 = TEMA.altYazi
+dL.Font = Enum.Font.Code; dL.TextSize = 10; dL.TextWrapped = true
+dL.TextXAlignment = Enum.TextXAlignment.Left; dL.TextYAlignment = Enum.TextYAlignment.Top
+dL.Text = "Potlar hotbar'da (1-6) olmali: Healing Potion, Strength Potion."
+local function durum(s) dL.Text = s end
+local function adAl(e)
+local t = type(e)
+if t == "string" then return e end
+if t == "number" then return idAd[e] end
+if t == "table" then
+local n = e.name or e.Name or e.item or e.itemName
+if type(n) == "string" then return n end
+local id = e.itemID or e.id or e.ID or e[1]
+if type(id) == "number" then return idAd[id] end
+if type(id) == "string" then return id end
+end
+return nil
+end
+local function slotBulPot(isim)
+local tb = gu and gu.Data and gu.Data.toolbar
+if type(tb) ~= "table" then return nil end
+for i = 1, 6 do if adAl(tb[i]) == isim then return i end end
+return nil
+end
+local function icBir(slot)
+local onceki = gu.Data.equipped
+if onceki ~= slot then packets.EquipTool.send(slot); task.wait(0.15) end
+packets.DrinkPotion.send(slot)
+return onceki
+end
+local function geriAl(onceki, slot)
+if onceki and onceki ~= slot then task.wait(0.2); packets.EquipTool.send(onceki) end
+end
+local healSon, strSon = 0, nil
+local ictiHeal, ictiStr = 0, 0
+task.spawn(function()
+while scriptCalisiyor do
+task.wait(0.2)
+pcall(function()
+if not (ayarlar.potHeal or ayarlar.potStr) then return end
+local c = player.Character
+local hum = c and c:FindFirstChildOfClass("Humanoid")
+if not hum or hum.Health <= 0 or not gu then return end
+if player:GetAttribute("drinking") then return end
+if ayarlar.potHeal and (hum.Health / hum.MaxHealth) * 100 < ayarlar.healEsik and os.clock() - healSon > 1.5 then
+local slot = slotBulPot("Healing Potion")
+if not slot then
+local bulunan = {}
+local tb = gu.Data and gu.Data.toolbar
+if type(tb) == "table" then for i = 1, 6 do table.insert(bulunan, tostring(adAl(tb[i]) or type(tb[i]))) end end
+durum("Heal: hotbar'da Healing Potion yok. Hotbar: " .. table.concat(bulunan, ", "))
+healSon = os.clock()
+return
+end
+healSon = os.clock()
+local onceki
+for i = 1, ayarlar.healAdet do
+if hum.Health <= 0 or (hum.Health / hum.MaxHealth) * 100 >= 85 then break end
+onceki = icBir(slot)
+ictiHeal = ictiHeal + 1
+durum(string.format("Heal icildi: %d | Strength icildi: %d", ictiHeal, ictiStr))
+if i < ayarlar.healAdet then task.wait(ayarlar.potAralik) end
+end
+geriAl(onceki, slot)
+return
+end
+if ayarlar.potStr and (strSon == nil or os.clock() - strSon >= ayarlar.strSure) then
+local slot = slotBulPot("Strength Potion")
+if not slot then
+durum("Strength: hotbar'da Strength Potion yok.")
+strSon = os.clock() - ayarlar.strSure + 10
+return
+end
+strSon = os.clock()
+local onceki = icBir(slot)
+ictiStr = ictiStr + 1
+durum(string.format("Heal icildi: %d | Strength icildi: %d", ictiHeal, ictiStr))
+geriAl(onceki, slot)
+end
+end)
+end
+end)
+toggleEkle(pages.Pot, 1, 2, "AUTO HEAL", "potHeal")
+inputEkle(pages.Pot, 2, 2, "Heal esik %:", "healEsik", false, 1, 99)
+inputEkle(pages.Pot, 1, 34, "Heal adet:", "healAdet", false, 1, 10)
+inputEkle(pages.Pot, 2, 34, "Pot aralik:", "potAralik", false, 0.1, 5)
+toggleEkle(pages.Pot, 1, 74, "AUTO STRENGTH", "potStr", function(v) if v then strSon = nil end end)
+inputEkle(pages.Pot, 2, 74, "Str sure (sn):", "strSure", false, 10, 3600)
+end
+
 local function configListesiniYenile()
 for _, c in ipairs(cfgListScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
 if not dosyaDestegi then return end
